@@ -2,7 +2,6 @@ import * as ccc from "@ckb-ccc/core";
 import {
   TranfrConfig,
   TranfrStatus,
-  UnlockMode,
   CreateTranfrParams,
   RenewTranfrParams,
   ClaimTranfrParams,
@@ -13,10 +12,8 @@ import {
   NOMINAL_HOURS_PER_EPOCH,
   DEFAULT_DURATION_EPOCHS,
   DEFAULT_FEE_RATE,
-  SECP256K1_BLAKE160_CODE_HASH,
 } from "./config.js";
-import { encodeArgs, decodeArgs, WITNESS_LOCK_LEN } from "./codec.js";
-import { signTranfrInput } from "./sign.js";
+import { encodeArgs, decodeArgs, lockHashPrefix } from "./codec.js";
 import {
   packSince,
   recipientPathEligible,
@@ -26,24 +23,27 @@ import {
 const SINCE_EPOCH_VALUE_MASK = 0x00ff_ffff_ffff_ffffn;
 
 /**
- * The lock can only ever verify signatures from a standard secp256k1_blake160
- * lock (docs/spec.md §3.1). Embedding the hash of any other lock makes that
- * role permanently unable to sign, and if both roles are affected the funds
- * are locked forever — so refuse before building such a cell.
+ * Authorization is delegated (docs/security-model.md): the lock verifies no
+ * signature of its own, so the security of a role is exactly the security of
+ * whatever lock its holder picked. A lock that anyone can unlock — the
+ * canonical example is `always-success` — hands control of the cell to
+ * everyone, not just the intended owner/recipient. This doesn't throw (any
+ * lock is structurally valid, by design); it warns so a caller who picked
+ * such a lock by mistake has a chance to notice.
  */
-export function assertSecp256k1Lock(lockLike: ccc.ScriptLike, role: "owner" | "recipient"): ccc.Script {
+export async function warnIfUnsafeLock(
+  client: ccc.Client,
+  lockLike: ccc.ScriptLike,
+  role: "owner" | "recipient",
+): Promise<void> {
   const lock = ccc.Script.from(lockLike);
-  const isSecp256k1 =
-    lock.codeHash === SECP256K1_BLAKE160_CODE_HASH &&
-    lock.hashType === "type" &&
-    ccc.bytesFrom(lock.args).length === 20;
-  if (!isSecp256k1) {
-    throw new Error(
-      `The ${role} lock must be a standard secp256k1_blake160 lock (a default CKB address); ` +
-        `Tranfr cannot verify signatures from any other lock, so that role could never sign`,
+  const alwaysSuccess = await client.getKnownScript(ccc.KnownScript.AlwaysSuccess).catch(() => undefined);
+  if (alwaysSuccess && lock.codeHash === alwaysSuccess.codeHash) {
+    console.warn(
+      `The ${role} lock is always-success: anyone can spend this cell as ${role}, not just the intended party. ` +
+        "This is almost certainly a mistake outside of testing.",
     );
   }
-  return lock;
 }
 
 /**
@@ -90,8 +90,8 @@ export class TranfrClient {
   }
 
   /**
-   * Step 14: checks whether a recipient claim against `deadlineSince` would
-   * be accepted by the script *right now*, by fetching the live tip epoch and
+   * Checks whether a recipient claim against `deadlineSince` would be
+   * accepted by the script *right now*, by fetching the live tip epoch and
    * running it through the same verified comparison (`recipientPathEligible`)
    * the lock script itself uses — a single source of truth, not a third
    * reimplementation (docs/spec.md §5).
@@ -103,8 +103,8 @@ export class TranfrClient {
   }
 
   /**
-   * Step 15: fetches the live Tranfr cell, decodes its lock args, and combines
-   * that with `isRecoveryEligible` to report its current status.
+   * Fetches the live Tranfr cell, decodes its lock args, and combines that
+   * with `isRecoveryEligible` to report its current status.
    */
   public async getTranfrStatus(cellOutPoint: ccc.OutPointLike): Promise<TranfrStatus> {
     // getCell would also return already-spent cells; status must reflect the live set.
@@ -130,8 +130,8 @@ export class TranfrClient {
 
     return {
       cell,
-      ownerLockHash: args.ownerLockHash,
-      recipientLockHash: args.recipientLockHash,
+      ownerLockHashPrefix: args.ownerLockHashPrefix,
+      recipientLockHashPrefix: args.recipientLockHashPrefix,
       deadlineSince: args.deadlineSince,
       isClaimable,
       currentEpochSince,
@@ -141,7 +141,7 @@ export class TranfrClient {
   }
 
   /**
-   * Step 16: builds a tx with one Tranfr output whose args embed
+   * Builds a tx with one Tranfr output whose args embed
    * `deadlineSince = currentEpoch + durationEpochs` (default: DEFAULT_DURATION_EPOCHS,
    * the ~90-day value from docs/epoch-length.md). Returns an incomplete
    * transaction — the caller still needs to fund it (`completeInputsByCapacity`),
@@ -149,8 +149,8 @@ export class TranfrClient {
    * this function never hand-rolls that funding/signing flow.
    */
   public async createTranfr(params: CreateTranfrParams): Promise<ccc.Transaction> {
-    const ownerLock = assertSecp256k1Lock(params.ownerLock, "owner");
-    const recipientLock = assertSecp256k1Lock(params.recipientLock, "recipient");
+    await warnIfUnsafeLock(this.client, params.ownerLock, "owner");
+    await warnIfUnsafeLock(this.client, params.recipientLock, "recipient");
     const durationEpochs = params.durationEpochs ?? DEFAULT_DURATION_EPOCHS;
 
     const tipEpoch = await this.getTipEpoch();
@@ -163,8 +163,8 @@ export class TranfrClient {
     );
 
     const args = encodeArgs({
-      ownerLockHash: ownerLock.hash(),
-      recipientLockHash: recipientLock.hash(),
+      ownerLockHashPrefix: lockHashPrefix(params.ownerLock),
+      recipientLockHashPrefix: lockHashPrefix(params.recipientLock),
       deadlineSince,
     });
 
@@ -214,48 +214,32 @@ export class TranfrClient {
   }
 
   /**
-   * Shared tail end of renew/reclaim/claim: pads the matching input's witness
-   * to Tranfr's fixed 66-byte lock length, deducts the exact resulting fee
-   * (the witness length — and therefore the tx's byte length — is already
-   * final, so this is an exact fee, not an estimate requiring iteration) from
-   * the transaction's single output, then signs with the real witness.
+   * Shared tail end of renew/reclaim/claim. Tranfr's lock has no witness of
+   * its own to sign: authorization is the presence of an input locked to
+   * `signer`, which this adds unconditionally (`completeInputsAddOne`) even
+   * when the transaction already balances, so the on-chain check always has
+   * one to find. `completeFeeBy` then pays the fee from that same signer
+   * (and any shortfall besides) and returns any excess as change back to the
+   * signer's own recommended address, and `signTransaction` signs it.
    */
-  private async finalizeSingleOutputSpend(
+  private async finalizeSpend(
     tx: ccc.Transaction,
-    script: ccc.ScriptLike,
-    mode: UnlockMode,
-    privateKey: ccc.HexLike,
+    signer: ccc.Signer,
     feeRate: ccc.NumLike | undefined,
   ): Promise<ccc.Transaction> {
-    await tx.prepareSighashAllWitness(script, WITNESS_LOCK_LEN, this.client);
-
-    const fee = tx.estimateFee(feeRate ?? DEFAULT_FEE_RATE);
-    const outputIndex = tx.outputs.length - 1;
-    const output = tx.outputs[outputIndex];
-    const minCapacity = ccc.fixedPointFrom(
-      output.occupiedSize + ccc.bytesFrom(tx.outputsData[outputIndex] ?? "0x").length,
-    );
-    if (output.capacity - fee < minCapacity) {
-      throw new Error(
-        `Cell capacity ${ccc.fixedPointToString(output.capacity)} CKB cannot cover the fee ` +
-          `(${ccc.fixedPointToString(fee)} CKB) and still meet the output's minimum of ` +
-          `${ccc.fixedPointToString(minCapacity)} CKB`,
-      );
-    }
-    output.capacity -= fee;
-
-    await signTranfrInput(tx, this.client, script, mode, privateKey);
-    return tx;
+    await tx.completeInputsAddOne(signer);
+    await tx.completeFeeBy(signer, feeRate ?? DEFAULT_FEE_RATE);
+    return signer.signTransaction(tx);
   }
 
   /**
-   * Step 17: owner-mode spend of the existing cell into a new output with a
-   * freshly computed deadline (and optionally a new recipient). This is both
+   * Owner-mode spend of the existing cell into a new output with a freshly
+   * computed deadline (and optionally a new recipient). This is both
    * "heartbeat" and "policy update" — the owner path is unconditional, so
    * there is no separate on-chain renewal transaction type.
    */
   public async renewTranfr(params: RenewTranfrParams): Promise<ccc.Transaction> {
-    const { cell, ownerPrivateKey, newDurationEpochs, newRecipientLock, feeRate, allowEarlierDeadline } = params;
+    const { cell, ownerSigner, newDurationEpochs, newRecipientLock, feeRate, allowEarlierDeadline } = params;
     const currentArgs = decodeArgs(cell.cellOutput.lock.args);
     const hasValidDeadline = currentArgs.deadlineSince >> 56n === EPOCH_FRACTION_FLAG;
     const currentDeadline = ccc.Epoch.fromNum(currentArgs.deadlineSince & SINCE_EPOCH_VALUE_MASK).normalizeBase();
@@ -279,13 +263,14 @@ export class TranfrClient {
       BigInt(deadlineEpoch.denominator),
     );
 
-    const recipientLockHash = newRecipientLock
-      ? assertSecp256k1Lock(newRecipientLock, "recipient").hash()
-      : currentArgs.recipientLockHash;
+    if (newRecipientLock) await warnIfUnsafeLock(this.client, newRecipientLock, "recipient");
+    const recipientLockHashPrefix = newRecipientLock
+      ? lockHashPrefix(newRecipientLock)
+      : currentArgs.recipientLockHashPrefix;
 
     const newArgs = encodeArgs({
-      ownerLockHash: currentArgs.ownerLockHash,
-      recipientLockHash,
+      ownerLockHashPrefix: currentArgs.ownerLockHashPrefix,
+      recipientLockHashPrefix,
       deadlineSince,
     });
 
@@ -296,19 +281,19 @@ export class TranfrClient {
     });
     this.addSpendCellDeps(tx, cell, params.cellDeps);
 
-    return this.finalizeSingleOutputSpend(tx, cell.cellOutput.lock, UnlockMode.OWNER, ownerPrivateKey, feeRate);
+    return this.finalizeSpend(tx, ownerSigner, feeRate);
   }
 
   /**
-   * Step 18: owner-mode spend of the cell to an arbitrary destination lock,
-   * with no `since` requirement — the owner can reclaim at any time, even
-   * after the recovery deadline has technically passed.
+   * Owner-mode spend of the cell to an arbitrary destination lock, with no
+   * `since` requirement — the owner can reclaim at any time, even after the
+   * recovery deadline has technically passed.
    */
   public async buildOwnerReclaim(params: ReclaimTranfrParams): Promise<ccc.Transaction> {
-    const { cell, ownerPrivateKey, feeRate } = params;
+    const { cell, ownerSigner, feeRate } = params;
     const toLock = params.toLock
       ? ccc.Script.from(params.toLock)
-      : (await new ccc.SignerCkbPrivateKey(this.client, ownerPrivateKey).getAddressObjSecp256k1()).script;
+      : (await ownerSigner.getRecommendedAddressObj()).script;
 
     const tx = ccc.Transaction.from({
       inputs: [{ previousOutput: cell.outPoint, cellOutput: cell.cellOutput, outputData: cell.outputData }],
@@ -317,27 +302,26 @@ export class TranfrClient {
     });
     this.addSpendCellDeps(tx, cell, params.cellDeps);
 
-    return this.finalizeSingleOutputSpend(tx, cell.cellOutput.lock, UnlockMode.OWNER, ownerPrivateKey, feeRate);
+    return this.finalizeSpend(tx, ownerSigner, feeRate);
   }
 
   /**
-   * Step 18: recipient-mode spend of the cell to an arbitrary destination
-   * lock, with the input's `since` set to the cell's own embedded deadline.
-   * Calls `isRecoveryEligible` first and throws client-side rather than
+   * Recipient-mode spend of the cell to an arbitrary destination lock, with
+   * the input's `since` set to the cell's own embedded deadline. Calls
+   * `isRecoveryEligible` first and throws client-side rather than
    * constructing a transaction consensus would reject anyway.
    */
   public async buildRecoveryClaim(params: ClaimTranfrParams): Promise<ccc.Transaction> {
-    const { cell, recipientPrivateKey, feeRate } = params;
+    const { cell, recipientSigner, feeRate } = params;
     const args = decodeArgs(cell.cellOutput.lock.args);
 
     if (!(await this.isRecoveryEligible(args.deadlineSince))) {
       throw new Error("Recovery is not yet eligible: the embedded deadline has not passed");
     }
 
-    const recipientSigner = new ccc.SignerCkbPrivateKey(this.client, recipientPrivateKey);
     const toLock = params.toLock
       ? ccc.Script.from(params.toLock)
-      : (await recipientSigner.getAddressObjSecp256k1()).script;
+      : (await recipientSigner.getRecommendedAddressObj()).script;
 
     // Plain CKB cell (no type script): the recipient takes everything, as before.
     if (!cell.cellOutput.type) {
@@ -354,26 +338,27 @@ export class TranfrClient {
         outputsData: [cell.outputData],
       });
       this.addSpendCellDeps(tx, cell, params.cellDeps);
-      return this.finalizeSingleOutputSpend(tx, cell.cellOutput.lock, UnlockMode.RECIPIENT, recipientPrivateKey, feeRate);
+      return this.finalizeSpend(tx, recipientSigner, feeRate);
     }
 
     // Typed cell (e.g. a UDT): the lock requires the cell's whole capacity to
     // be refunded to the owner (docs/spec.md §5). The recipient keeps the
     // tokens in a new cell they fund from their own capacity; the owner is
-    // paid the cell's capacity back as plain CKB. Only the owner's lock *hash*
-    // is on chain, so the caller must supply the matching owner lock.
+    // paid the cell's capacity back as plain CKB. Only a 20-byte prefix of
+    // the owner's lock hash is on chain, so the caller must supply the
+    // matching owner lock.
     if (!params.ownerLock) {
       throw new Error(
         "Claiming a typed Tranfr cell refunds its capacity to the owner, so buildRecoveryClaim needs the owner's " +
-          "lock; pass `ownerLock` (the owner's address script). Only its hash is stored on chain, so it can't be " +
-          "derived here.",
+          "lock; pass `ownerLock` (the owner's address script). Only its hash prefix is stored on chain, so it " +
+          "can't be derived here.",
       );
     }
     const ownerLock = ccc.Script.from(params.ownerLock);
-    if (ownerLock.hash() !== args.ownerLockHash) {
+    if (lockHashPrefix(ownerLock) !== args.ownerLockHashPrefix) {
       throw new Error(
-        `The ownerLock provided (hash ${ownerLock.hash()}) does not match the cell's owner_lock_hash ` +
-          `(${args.ownerLockHash}); it cannot receive the required capacity refund`,
+        `The ownerLock provided (prefix ${lockHashPrefix(ownerLock)}) does not match the cell's ` +
+          `owner_lock_hash_prefix (${args.ownerLockHashPrefix}); it cannot receive the required capacity refund`,
       );
     }
 
@@ -400,16 +385,6 @@ export class TranfrClient {
     });
     this.addSpendCellDeps(tx, cell, params.cellDeps);
 
-    // Fund the recipient's token cell capacity, size the Tranfr witness so the
-    // fee estimate is exact, then add the fee (both from the recipient's own
-    // cells — the owner refund and the tokens are left whole). Finally sign the
-    // Tranfr input (RECIPIENT mode) and the recipient's funding inputs.
-    await tx.completeInputsByCapacity(recipientSigner);
-    await tx.prepareSighashAllWitness(cell.cellOutput.lock, WITNESS_LOCK_LEN, this.client);
-    await tx.completeFeeBy(recipientSigner, feeRate ?? DEFAULT_FEE_RATE);
-    await signTranfrInput(tx, this.client, cell.cellOutput.lock, UnlockMode.RECIPIENT, recipientPrivateKey);
-    await recipientSigner.signTransaction(tx);
-
-    return tx;
+    return this.finalizeSpend(tx, recipientSigner, feeRate);
   }
 }

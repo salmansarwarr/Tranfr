@@ -1,5 +1,5 @@
 import { ccc } from "@ckb-ccc/connector-react";
-import { TranfrClient, NOMINAL_HOURS_PER_EPOCH } from "../../sdk/src/index.js";
+import { TranfrClient, NOMINAL_HOURS_PER_EPOCH, lockHashPrefix } from "../../sdk/src/index.js";
 
 export const client = new ccc.ClientPublicTestnet();
 export const tranfr = new TranfrClient({ client });
@@ -22,15 +22,30 @@ export function normalizePrivateKey(input: string): ccc.Hex | undefined {
 
 export interface KeyIdentity {
   privateKey: ccc.Hex;
+  signer: ccc.SignerCkbPrivateKey;
   script: ccc.Script;
   lockHash: ccc.Hex;
+  lockHashPrefix: ccc.Hex;
   address: string;
 }
 
-/** The lock checks signatures against the key's default secp256k1_blake160 lock, so that is the identity. */
+/**
+ * Authorization is delegated (docs/security-model.md): a spend is authorized
+ * by presenting an input locked to this key's own default secp256k1_blake160
+ * lock, not by a signature the Tranfr lock itself verifies. That lock is
+ * still this key's identity for the dashboard's purposes.
+ */
 export async function identityOf(privateKey: ccc.Hex): Promise<KeyIdentity> {
-  const address = await new ccc.SignerCkbPrivateKey(client, privateKey).getAddressObjSecp256k1();
-  return { privateKey, script: address.script, lockHash: address.script.hash(), address: address.toString() };
+  const signer = new ccc.SignerCkbPrivateKey(client, privateKey);
+  const address = await signer.getAddressObjSecp256k1();
+  return {
+    privateKey,
+    signer,
+    script: address.script,
+    lockHash: address.script.hash(),
+    lockHashPrefix: lockHashPrefix(address.script),
+    address: address.toString(),
+  };
 }
 
 export async function scriptFromAddress(address: string): Promise<ccc.Script> {

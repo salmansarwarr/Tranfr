@@ -5,7 +5,6 @@ import {
   TranfrClient,
   TRANFR_TESTNET_CONFIG,
   DEFAULT_DURATION_EPOCHS,
-  UnlockMode,
   recipientPathEligible,
   packSince,
   EPOCH_FRACTION_FLAG,
@@ -20,7 +19,7 @@ test("TranfrClient initializes with default testnet config", () => {
 
 test("TranfrClient getScript generates correct Script instance", () => {
   const client = new TranfrClient();
-  const dummyArgs: ccc.Hex = `0x${"00".repeat(72)}`;
+  const dummyArgs: ccc.Hex = `0x${"00".repeat(48)}`;
   const script = client.getScript(dummyArgs);
 
   assert.equal(script.codeHash, TRANFR_TESTNET_CONFIG.codeHash);
@@ -56,9 +55,7 @@ test("TranfrClient accepts custom config and client", () => {
   assert.equal(client.getCellDep().outPoint.index, 1n);
 });
 
-test("Enums and constants are exported correctly", () => {
-  assert.equal(UnlockMode.OWNER, 0);
-  assert.equal(UnlockMode.RECIPIENT, 1);
+test("Constants are exported correctly", () => {
   assert.equal(DEFAULT_DURATION_EPOCHS, 540n);
 });
 

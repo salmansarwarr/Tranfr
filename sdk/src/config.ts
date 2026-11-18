@@ -2,15 +2,19 @@ import * as ccc from "@ckb-ccc/core";
 import { TranfrConfig } from "./types.js";
 
 /**
- * Official testnet deployment configuration for Tranfr (deployed in Step 10).
+ * Official testnet deployment configuration for Tranfr.
  * Reference: docs/deployment.md
+ *
+ * This is the input-presence-authorization binary (docs/spec.md v2,
+ * 48-byte args, no witness). The prior signature-based deployment is kept
+ * as superseded in docs/deployment.md's "previous deployments" section.
  */
 export const TRANFR_TESTNET_CONFIG: TranfrConfig = {
-  codeHash: "0x258d2a85b854c9a1ae9824a2c60aa88e32a95d81a9386f734275629918dd757a",
+  codeHash: "0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb",
   hashType: "type",
   cellDep: {
     outPoint: {
-      txHash: "0xd0e66d4f3c401a949b8baa1f15fd11fcbdb5625542b58ff20b40bfdaac7969a6",
+      txHash: "0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc",
       index: 0,
     },
     depType: "code",
@@ -38,9 +42,7 @@ export const NOMINAL_HOURS_PER_EPOCH = 4.0;
 export const DEFAULT_FEE_RATE = 1000n;
 
 /**
- * `secp256k1_blake160_sighash_all` code hash (`hash_type = type`, identical on
- * mainnet and testnet). The lock only accepts owner/recipient signatures that
- * resolve to this lock (docs/spec.md §3.1), so the SDK refuses any other.
+ * Minimum occupied capacity of a plain (untyped) Tranfr cell: 8 (capacity) +
+ * 32 (lock code_hash) + 1 (lock hash_type) + 48 (lock args) = 89 CKB.
  */
-export const SECP256K1_BLAKE160_CODE_HASH: ccc.Hex =
-  "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8";
+export const MIN_TRANFR_CELL_CAPACITY = 89n * 100_000_000n;

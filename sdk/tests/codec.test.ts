@@ -6,13 +6,10 @@ import * as ccc from "@ckb-ccc/core";
 import {
   encodeArgs,
   decodeArgs,
-  encodeWitnessLock,
-  decodeWitnessLock,
+  lockHashPrefix,
   ARGS_LEN,
-  WITNESS_LOCK_LEN,
-  UnlockMode,
+  LOCK_HASH_PREFIX_LEN,
   TranfrArgs,
-  TranfrWitness,
 } from "../src/index.js";
 
 // Load cross-language golden vectors
@@ -22,8 +19,8 @@ const goldenVectors = JSON.parse(fs.readFileSync(goldenVectorsPath, "utf-8"));
 test("Golden vectors: args encoding and decoding match byte-for-byte", () => {
   for (const vec of goldenVectors.args) {
     const logicalArgs: TranfrArgs = {
-      ownerLockHash: vec.ownerLockHash,
-      recipientLockHash: vec.recipientLockHash,
+      ownerLockHashPrefix: vec.ownerLockHashPrefix,
+      recipientLockHashPrefix: vec.recipientLockHashPrefix,
       deadlineSince: BigInt(vec.deadlineSince),
     };
 
@@ -38,14 +35,14 @@ test("Golden vectors: args encoding and decoding match byte-for-byte", () => {
     // 2. decode from expectedHex matches original logical fields
     const decoded = decodeArgs(vec.expectedHex);
     assert.equal(
-      decoded.ownerLockHash.toLowerCase(),
-      vec.ownerLockHash.toLowerCase(),
-      `Decoded ownerLockHash mismatch for vector: ${vec.description}`
+      decoded.ownerLockHashPrefix.toLowerCase(),
+      vec.ownerLockHashPrefix.toLowerCase(),
+      `Decoded ownerLockHashPrefix mismatch for vector: ${vec.description}`
     );
     assert.equal(
-      decoded.recipientLockHash.toLowerCase(),
-      vec.recipientLockHash.toLowerCase(),
-      `Decoded recipientLockHash mismatch for vector: ${vec.description}`
+      decoded.recipientLockHashPrefix.toLowerCase(),
+      vec.recipientLockHashPrefix.toLowerCase(),
+      `Decoded recipientLockHashPrefix mismatch for vector: ${vec.description}`
     );
     assert.equal(
       decoded.deadlineSince,
@@ -55,40 +52,10 @@ test("Golden vectors: args encoding and decoding match byte-for-byte", () => {
   }
 });
 
-test("Golden vectors: witness lock encoding and decoding match byte-for-byte", () => {
-  for (const vec of goldenVectors.witness) {
-    const logicalWitness: TranfrWitness = {
-      mode: vec.mode === 0 ? UnlockMode.OWNER : UnlockMode.RECIPIENT,
-      signature: vec.signature,
-    };
-
-    // 1. encode matches expectedHex
-    const encoded = encodeWitnessLock(logicalWitness);
-    assert.equal(
-      encoded.toLowerCase(),
-      vec.expectedHex.toLowerCase(),
-      `Witness encoding mismatch for vector: ${vec.description}`
-    );
-
-    // 2. decode from expectedHex matches original logical fields
-    const decoded = decodeWitnessLock(vec.expectedHex);
-    assert.equal(
-      decoded.mode,
-      logicalWitness.mode,
-      `Decoded mode mismatch for vector: ${vec.description}`
-    );
-    assert.equal(
-      decoded.signature.toLowerCase(),
-      vec.signature.toLowerCase(),
-      `Decoded signature mismatch for vector: ${vec.description}`
-    );
-  }
-});
-
 test("Roundtrip: encodeArgs -> decodeArgs -> encodeArgs", () => {
   const original: TranfrArgs = {
-    ownerLockHash: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    recipientLockHash: "0xfedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321",
+    ownerLockHashPrefix: "0x1234567890abcdef1234567890abcdef12345678",
+    recipientLockHashPrefix: "0xfedcba0987654321fedcba0987654321fedcba09",
     deadlineSince: 0x2000000000001234n,
   };
 
@@ -102,57 +69,44 @@ test("Roundtrip: encodeArgs -> decodeArgs -> encodeArgs", () => {
   assert.equal(reEncoded, encoded);
 });
 
-test("Roundtrip: encodeWitnessLock -> decodeWitnessLock -> encodeWitnessLock", () => {
-  const dummySig = ("0x" + "aa".repeat(65)) as ccc.Hex;
-
-  for (const mode of [UnlockMode.OWNER, UnlockMode.RECIPIENT]) {
-    const original: TranfrWitness = {
-      mode,
-      signature: dummySig,
-    };
-
-    const encoded = encodeWitnessLock(original);
-    assert.equal(ccc.bytesFrom(encoded).length, WITNESS_LOCK_LEN);
-
-    const decoded = decodeWitnessLock(encoded);
-    assert.deepEqual(decoded, original);
-
-    const reEncoded = encodeWitnessLock(decoded);
-    assert.equal(reEncoded, encoded);
-  }
+test("lockHashPrefix returns the first 20 bytes of a script's hash", () => {
+  const lock = ccc.Script.from({ codeHash: `0x${"11".repeat(32)}`, hashType: "type", args: "0x" });
+  const prefix = lockHashPrefix(lock);
+  assert.equal(ccc.bytesFrom(prefix).length, LOCK_HASH_PREFIX_LEN);
+  assert.equal(prefix, ccc.hexFrom(ccc.bytesFrom(lock.hash()).slice(0, LOCK_HASH_PREFIX_LEN)));
 });
 
 test("Defensive: encodeArgs rejects invalid inputs", () => {
-  const validHash = "0x" + "00".repeat(32);
+  const validPrefix = "0x" + "00".repeat(20);
 
-  // Short owner lock hash
+  // Short owner prefix
   assert.throws(
     () =>
       encodeArgs({
-        ownerLockHash: ("0x" + "00".repeat(31)) as ccc.Hex,
-        recipientLockHash: validHash as ccc.Hex,
+        ownerLockHashPrefix: ("0x" + "00".repeat(19)) as ccc.Hex,
+        recipientLockHashPrefix: validPrefix as ccc.Hex,
         deadlineSince: 100n,
       }),
-    /Invalid ownerLockHash length/
+    /Invalid ownerLockHashPrefix length/
   );
 
-  // Long recipient lock hash
+  // Long recipient prefix
   assert.throws(
     () =>
       encodeArgs({
-        ownerLockHash: validHash as ccc.Hex,
-        recipientLockHash: ("0x" + "00".repeat(33)) as ccc.Hex,
+        ownerLockHashPrefix: validPrefix as ccc.Hex,
+        recipientLockHashPrefix: ("0x" + "00".repeat(21)) as ccc.Hex,
         deadlineSince: 100n,
       }),
-    /Invalid recipientLockHash length/
+    /Invalid recipientLockHashPrefix length/
   );
 
   // Negative deadline
   assert.throws(
     () =>
       encodeArgs({
-        ownerLockHash: validHash as ccc.Hex,
-        recipientLockHash: validHash as ccc.Hex,
+        ownerLockHashPrefix: validPrefix as ccc.Hex,
+        recipientLockHashPrefix: validPrefix as ccc.Hex,
         deadlineSince: -1n,
       }),
     /RangeError/
@@ -162,8 +116,8 @@ test("Defensive: encodeArgs rejects invalid inputs", () => {
   assert.throws(
     () =>
       encodeArgs({
-        ownerLockHash: validHash as ccc.Hex,
-        recipientLockHash: validHash as ccc.Hex,
+        ownerLockHashPrefix: validPrefix as ccc.Hex,
+        recipientLockHashPrefix: validPrefix as ccc.Hex,
         deadlineSince: 0x1_0000_0000_0000_0000n,
       }),
     /RangeError/
@@ -173,70 +127,11 @@ test("Defensive: encodeArgs rejects invalid inputs", () => {
 test("Defensive: decodeArgs rejects invalid lengths", () => {
   assert.throws(() => decodeArgs("0x"), /Invalid Tranfr args length/);
   assert.throws(
-    () => decodeArgs(("0x" + "00".repeat(71)) as ccc.Hex),
-    /Invalid Tranfr args length: expected 72 bytes, got 71/
+    () => decodeArgs(("0x" + "00".repeat(47)) as ccc.Hex),
+    /Invalid Tranfr args length: expected 48 bytes, got 47/
   );
   assert.throws(
-    () => decodeArgs(("0x" + "00".repeat(73)) as ccc.Hex),
-    /Invalid Tranfr args length: expected 72 bytes, got 73/
-  );
-});
-
-test("Defensive: encodeWitnessLock rejects invalid inputs", () => {
-  const validSig = ("0x" + "00".repeat(65)) as ccc.Hex;
-
-  // Invalid mode
-  assert.throws(
-    () =>
-      encodeWitnessLock({
-        mode: 2 as UnlockMode,
-        signature: validSig,
-      }),
-    /Invalid unlock mode/
-  );
-
-  // Short signature
-  assert.throws(
-    () =>
-      encodeWitnessLock({
-        mode: UnlockMode.OWNER,
-        signature: ("0x" + "00".repeat(64)) as ccc.Hex,
-      }),
-    /Invalid signature length/
-  );
-
-  // Long signature
-  assert.throws(
-    () =>
-      encodeWitnessLock({
-        mode: UnlockMode.OWNER,
-        signature: ("0x" + "00".repeat(66)) as ccc.Hex,
-      }),
-    /Invalid signature length/
-  );
-});
-
-test("Defensive: decodeWitnessLock rejects invalid inputs", () => {
-  // Empty
-  assert.throws(() => decodeWitnessLock("0x"), /Invalid Tranfr witness lock length/);
-
-  // Invalid length
-  assert.throws(
-    () => decodeWitnessLock(("0x" + "00".repeat(65)) as ccc.Hex),
-    /Invalid Tranfr witness lock length: expected 66 bytes, got 65/
-  );
-  assert.throws(
-    () => decodeWitnessLock(("0x" + "00".repeat(67)) as ccc.Hex),
-    /Invalid Tranfr witness lock length: expected 66 bytes, got 67/
-  );
-
-  // Unknown mode byte
-  assert.throws(
-    () => decodeWitnessLock(("0x02" + "00".repeat(65)) as ccc.Hex),
-    /Unknown mode byte: expected 0x00 or 0x01, got 0x02/
-  );
-  assert.throws(
-    () => decodeWitnessLock(("0xff" + "00".repeat(65)) as ccc.Hex),
-    /Unknown mode byte: expected 0x00 or 0x01, got 0xff/
+    () => decodeArgs(("0x" + "00".repeat(49)) as ccc.Hex),
+    /Invalid Tranfr args length: expected 48 bytes, got 49/
   );
 });

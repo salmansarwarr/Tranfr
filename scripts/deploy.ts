@@ -6,13 +6,14 @@ import * as ccc from "@ckb-ccc/core";
 const DEFAULT_RPC_URL = "https://testnet.ckb.dev/";
 const EXPECTED_GENESIS_HASH = "0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606";
 const EXPECTED_BINARY_PATH = "build/release/tranfr-lock";
-// Binary of the lock *with* the typed-cell capacity-refund rule (docs/spec.md §5.1).
-// Superseded values (pre-refund binary): size 108600,
-// sha256 866da13128580f22d9bcf713ffd1f2fb6286bf512e2870744ccdb9d7288feb0e,
-// data hash 0x24a5f576896042fa4583b9536189edfd21731c3d82f29ba28395a8145d77da3d.
-const EXPECTED_SIZE = 109992;
-const EXPECTED_SHA256 = "71e3aaa4cc0612bdc616b0ce2da5a2d7cc80a365458c2320db32ab5a0ab3dcc9";
-const EXPECTED_DATA_HASH = "0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59";
+// Binary with input-presence authorization (docs/spec.md): no witness, no
+// on-chain signature verification, so this is much smaller than every prior
+// binary. Superseded values (signature-based, typed-cell-refund binary):
+// size 109992, sha256 71e3aaa4cc0612bdc616b0ce2da5a2d7cc80a365458c2320db32ab5a0ab3dcc9,
+// data hash 0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59.
+const EXPECTED_SIZE = 40824;
+const EXPECTED_SHA256 = "4e92e66d95b7430c88d22879d7f65ed7ca45534f8a9698a03384f272dc8ed1ce";
+const EXPECTED_DATA_HASH = "0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7";
 
 interface CliOptions {
   binaryPath: string;
@@ -138,7 +139,7 @@ async function main() {
     console.log(`Address:     ${address}`);
     console.log("--------------------------------------------------");
     console.log("\nNext steps:");
-    console.log("1. Send ~108,730 CKB to this address from JoyID or claim from https://faucet.nervos.org/");
+    console.log(`1. Send ~${EXPECTED_SIZE + 1_100} CKB to this address from JoyID or claim from https://faucet.nervos.org/`);
     console.log(`2. Once funded, deploy with:\n   CKB_TESTNET_PRIVATE_KEY=${key} npm run deploy`);
     console.log("--------------------------------------------------");
     process.exit(0);
@@ -205,7 +206,7 @@ async function main() {
     console.log("    or");
     console.log("    npx tsx scripts/deploy.ts --key 0x<your-hex-private-key>");
     console.log("\n    Estimated funding requirement:");
-    console.log(`    Capacity: ~108,726 CKB (~${binary.length} bytes cell data + header)`);
+    console.log(`    Capacity: ~${binary.length + 1_100} CKB (~${binary.length} bytes cell data + header)`);
     console.log("    Faucet:   https://faucet.nervos.org/");
     console.log("--------------------------------------------------");
     process.exit(0);

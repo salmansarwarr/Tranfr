@@ -1,38 +1,21 @@
 import * as ccc from "@ckb-ccc/core";
 
 /**
- * Unlock mode encoded as the first byte of witness.lock.
- * Per docs/spec.md §3:
- * - Mode 0 (OWNER): unconditional spend by owner
- * - Mode 1 (RECIPIENT): timelocked spend by recipient
- */
-export enum UnlockMode {
-  OWNER = 0,
-  RECIPIENT = 1,
-}
-
-/**
- * Parsed script args for a tranfr-lock cell (72 bytes total).
+ * Parsed script args for a tranfr-lock cell (48 bytes total).
  * Per docs/spec.md §2:
- * - owner_lock_hash: 32 bytes (Blake2b-256 hash of owner lock script)
- * - recipient_lock_hash: 32 bytes (Blake2b-256 hash of recipient lock script)
- * - deadline_since: 8 bytes LE u64 (RFC 0017 absolute epoch-fraction format)
+ * - ownerLockHashPrefix: 20 bytes (first 20 bytes of the owner's lock hash)
+ * - recipientLockHashPrefix: 20 bytes (first 20 bytes of the recipient's lock hash)
+ * - deadlineSince: 8 bytes LE u64 (RFC 0017 absolute epoch-fraction format)
+ *
+ * Authorization is delegated: the lock has no witness of its own and
+ * verifies no signature. A spend is authorized by the presence, elsewhere in
+ * the transaction, of an input whose own lock hash starts with one of these
+ * prefixes (docs/security-model.md).
  */
 export interface TranfrArgs {
-  ownerLockHash: ccc.Hex;
-  recipientLockHash: ccc.Hex;
+  ownerLockHashPrefix: ccc.Hex;
+  recipientLockHashPrefix: ccc.Hex;
   deadlineSince: bigint;
-}
-
-/**
- * Parsed witness.lock field for tranfr-lock (66 bytes total).
- * Per docs/spec.md §3:
- * - mode: 1 byte (0=OWNER, 1=RECIPIENT)
- * - signature: 65 bytes (recoverable secp256k1 signature: r[32] + s[32] + v[1])
- */
-export interface TranfrWitness {
-  mode: UnlockMode;
-  signature: ccc.Hex;
 }
 
 /**
@@ -52,8 +35,8 @@ export interface TranfrConfig {
  */
 export interface TranfrStatus {
   cell: ccc.Cell;
-  ownerLockHash: ccc.Hex;
-  recipientLockHash: ccc.Hex;
+  ownerLockHashPrefix: ccc.Hex;
+  recipientLockHashPrefix: ccc.Hex;
   deadlineSince: bigint;
   isClaimable: boolean;
   currentEpochSince: bigint;
@@ -80,8 +63,13 @@ export interface CreateTranfrParams {
  */
 export interface RenewTranfrParams {
   cell: ccc.Cell;
-  /** Private key matching the cell's owner_lock_hash, used to sign the OWNER-mode witness. */
-  ownerPrivateKey: ccc.HexLike;
+  /**
+   * The owner's own signer. The builder adds one of this signer's cells as
+   * an authorizing input (its lock hash must match the cell's
+   * `owner_lock_hash_prefix`) and that signer signs the whole transaction;
+   * that input can also cover the fee (docs/spec.md).
+   */
+  ownerSigner: ccc.Signer;
   /**
    * New period from now. Defaults to the cell's own period (deadline minus its
    * creation epoch), never less than DEFAULT_DURATION_EPOCHS, so a heartbeat
@@ -91,7 +79,7 @@ export interface RenewTranfrParams {
   /** Allow a renewal whose new deadline is earlier than the current one. Off by default. */
   allowEarlierDeadline?: boolean;
   newRecipientLock?: ccc.ScriptLike;
-  /** Fee rate in shannons/KB. Defaults to DEFAULT_FEE_RATE. The fee is deducted from the renewed cell's own capacity. */
+  /** Fee rate in shannons/KB. Defaults to DEFAULT_FEE_RATE. */
   feeRate?: ccc.NumLike;
   /** Cell deps for the cell's type script, if it has one. Required in that case: they must be in the
    * transaction before it is signed. */
@@ -103,19 +91,26 @@ export interface RenewTranfrParams {
  */
 export interface ClaimTranfrParams {
   cell: ccc.Cell;
-  /** Private key matching the cell's recipient_lock_hash, used to sign the RECIPIENT-mode witness. */
-  recipientPrivateKey: ccc.HexLike;
-  /** Destination lock for the claimed tokens (typed cell) or capacity (plain cell). Defaults to the recipient private key's own secp256k1 lock. */
+  /**
+   * The recipient's own signer. The builder adds one of this signer's cells
+   * as an authorizing input (its lock hash must match the cell's
+   * `recipient_lock_hash_prefix`) and that signer signs the whole
+   * transaction; that input can also cover the fee, and (for a typed cell)
+   * funds the recipient's new token cell (docs/spec.md).
+   */
+  recipientSigner: ccc.Signer;
+  /** Destination lock for the claimed tokens (typed cell) or capacity (plain cell). Defaults to the recipient signer's own recommended lock. */
   toLock?: ccc.ScriptLike;
   /**
-   * The owner's lock script (the owner's default-lock address). **Required when
+   * The owner's lock script (the owner's own wallet lock). **Required when
    * the cell carries a type script**: claiming a typed cell refunds its whole
-   * capacity to the owner (docs/spec.md §5), but only the owner's lock *hash*
-   * is stored on chain, so the matching lock can't be derived and must be
-   * supplied. The SDK checks that its hash equals the cell's `owner_lock_hash`.
+   * capacity to the owner (docs/spec.md §5), but only a 20-byte prefix of the
+   * owner's lock hash is stored on chain, so the matching lock can't be
+   * derived and must be supplied. The SDK checks that its hash's prefix
+   * equals the cell's `owner_lock_hash_prefix`.
    */
   ownerLock?: ccc.ScriptLike;
-  /** Fee rate in shannons/KB. Defaults to DEFAULT_FEE_RATE. The fee is deducted from the cell's own capacity. */
+  /** Fee rate in shannons/KB. Defaults to DEFAULT_FEE_RATE. */
   feeRate?: ccc.NumLike;
   /** Cell deps for the cell's type script, if it has one. Required in that case: they must be in the
    * transaction before it is signed. */
@@ -127,11 +122,16 @@ export interface ClaimTranfrParams {
  */
 export interface ReclaimTranfrParams {
   cell: ccc.Cell;
-  /** Private key matching the cell's owner_lock_hash, used to sign the OWNER-mode witness. */
-  ownerPrivateKey: ccc.HexLike;
-  /** Destination lock for the reclaimed capacity. Defaults to the owner private key's own secp256k1 lock. */
+  /**
+   * The owner's own signer. The builder adds one of this signer's cells as
+   * an authorizing input (its lock hash must match the cell's
+   * `owner_lock_hash_prefix`) and that signer signs the whole transaction;
+   * that input can also cover the fee (docs/spec.md).
+   */
+  ownerSigner: ccc.Signer;
+  /** Destination lock for the reclaimed capacity. Defaults to the owner signer's own recommended lock. */
   toLock?: ccc.ScriptLike;
-  /** Fee rate in shannons/KB. Defaults to DEFAULT_FEE_RATE. The fee is deducted from the cell's own capacity. */
+  /** Fee rate in shannons/KB. Defaults to DEFAULT_FEE_RATE. */
   feeRate?: ccc.NumLike;
   /** Cell deps for the cell's type script, if it has one. Required in that case: they must be in the
    * transaction before it is signed. */

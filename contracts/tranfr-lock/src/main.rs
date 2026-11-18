@@ -1,12 +1,21 @@
-// Tranfr lock script — args/witness parsing, OWNER/RECIPIENT paths (steps 5–7).
+// Tranfr lock script — args parsing, OWNER/RECIPIENT paths.
 //
-// This file implements fixed-width hand-rolled parsing of:
-//   1. Script args (72 bytes: owner_lock_hash (32B) + recipient_lock_hash (32B) + deadline_since (8B, LE u64))
-//   2. WitnessArgs.lock (66 bytes: mode (1B: 0x00=OWNER, 0x01=RECIPIENT) + signature (65B))
+// Authorization is delegated: a spend is authorized by the *presence* of an
+// input in the transaction whose own lock hash starts with the stored owner
+// or recipient prefix, not by a signature this script verifies itself. The
+// security of each role is therefore exactly the security of whatever lock
+// its holder chose for their own wallet cell (docs/security-model.md).
+//
+// Layout:
+//   1. Script args (48 bytes): owner_prefix (20B) + recipient_prefix (20B) + deadline_since (8B, LE u64)
+//
+// There is no witness layout of Tranfr's own: no mode byte, no signature.
 //
 // Syscalls used:
 //   - ckb_std::high_level::load_script
-//   - ckb_std::high_level::load_witness_args(0, Source::GroupInput)
+//   - ckb_std::high_level::load_cell_lock_hash (Source::Input, to find an authorizing input)
+//   - ckb_std::high_level::load_input_since (Source::GroupInput, recipient deadline gate)
+//   - ckb_std::high_level::load_cell_type_hash / load_cell_capacity (recipient refund gate)
 
 #![cfg_attr(not(any(feature = "library", test)), no_std)]
 #![cfg_attr(not(test), no_main)]
@@ -18,25 +27,12 @@ extern crate alloc;
 extern crate since_cmp;
 pub use since_cmp::{epoch_number_with_fraction_cmp, recipient_path_eligible, since_value_satisfied};
 
-// `#[path]` is resolved relative to this file's own directory (src/), not
-// its logical module path — needed because lib.rs's `mod main;` makes this
-// file a submodule (`main::crypto` would otherwise resolve to
-// src/main/crypto.rs, which doesn't exist) while the standalone on-chain
-// binary build treats this file as the crate root instead.
-#[path = "crypto.rs"]
-mod crypto;
-pub use crypto::{
-    compute_sighash_all_message, recover_lock_hash, verify_signature_matches_lock_hash,
-    SECP256K1_BLAKE160_SIGHASH_ALL_CODE_HASH,
-};
-
 use ckb_std::ckb_constants::Source;
 use ckb_std::error::SysError;
 #[allow(unused_imports)]
 use ckb_std::ckb_types::prelude::*;
 use ckb_std::high_level::{
     load_cell_capacity, load_cell_lock_hash, load_cell_type_hash, load_input_since, load_script,
-    load_witness_args,
 };
 
 #[cfg(not(any(feature = "library", test)))]
@@ -49,124 +45,75 @@ ckb_std::default_alloc!(16384, 1258306, 64);
 // These are the values the lock script will return to the CKB VM.
 // 0 is success; all non-zero values are failures.
 
-/// Unknown `mode` byte in `WitnessArgs.lock[0]` (not 0x00 or 0x01).
-pub const ERR_UNKNOWN_MODE: i8 = 1;
-/// `args` length is not exactly 72 bytes.
-pub const ERR_ARGS_LEN: i8 = 2;
-/// `WitnessArgs.lock` length is not exactly 66 bytes.
-pub const ERR_WITNESS_LEN: i8 = 3;
-/// Failed to load `WitnessArgs` (absent, empty, or malformed).
-pub const ERR_LOAD_WITNESS: i8 = 4;
-/// Recovered pubkey hash did not match `owner_lock_hash` (OWNER path).
-pub const ERR_OWNER_SIG: i8 = 5;
-/// Recovered pubkey hash did not match `recipient_lock_hash` (RECIPIENT path).
-pub const ERR_RECIPIENT_SIG: i8 = 6;
-/// The input's `since` value was relative-flagged (only absolute is valid on RECIPIENT path).
-pub const ERR_RELATIVE_SINCE: i8 = 7;
-/// The input's `since` metric was not epoch-with-fraction, or it did not reach the deadline.
-pub const ERR_SINCE_NOT_ELIGIBLE: i8 = 8;
+/// `args` length is not exactly 48 bytes.
+pub const ERR_ARGS_LEN: i8 = 1;
+/// No input in the transaction has a lock hash matching the owner prefix,
+/// and none matches the recipient prefix either.
+pub const ERR_NO_AUTHORIZING_INPUT: i8 = 2;
+/// RECIPIENT path: an input's `since` value was relative-flagged (only
+/// absolute is valid on this path).
+pub const ERR_RELATIVE_SINCE: i8 = 3;
+/// RECIPIENT path: an input's `since` metric was not epoch-with-fraction,
+/// or it did not reach the deadline.
+pub const ERR_SINCE_NOT_ELIGIBLE: i8 = 4;
 /// Failed to load the script args.
-pub const ERR_LOAD_SCRIPT: i8 = 9;
-/// Failed to load the transaction hash while building the sighash message.
-pub const ERR_LOAD_TX_HASH: i8 = 10;
-/// Failed to load or parse a witness while building the sighash message.
-pub const ERR_SIGHASH_WITNESS: i8 = 11;
-/// Failed while counting total input cells for the sighash message.
-pub const ERR_CALCULATE_INPUTS: i8 = 12;
-/// The 65-byte signature could not be parsed (bad r/s or recovery id).
-pub const ERR_SECP_PARSE_SIGNATURE: i8 = 13;
-/// Public key recovery failed (recovered point was the identity element).
-pub const ERR_SECP_RECOVER_PUBKEY: i8 = 14;
-/// Failed to load this input's `since` field.
-pub const ERR_LOAD_SINCE: i8 = 15;
-/// RECIPIENT mode: the cell carries a type script (e.g. a UDT), so its
-/// capacity must be refunded to the owner, but the outputs locked to
-/// `owner_lock_hash` do not total at least the summed capacity of the typed
+pub const ERR_LOAD_SCRIPT: i8 = 5;
+/// Failed to load an input's `since` field.
+pub const ERR_LOAD_SINCE: i8 = 6;
+/// RECIPIENT path: the cell carries a type script (e.g. a UDT), so its
+/// capacity must be refunded to the owner, but the outputs locked to the
+/// owner prefix do not total at least the summed capacity of the typed
 /// inputs in the group.
-pub const ERR_INSUFFICIENT_OWNER_REFUND: i8 = 16;
-/// Failed to load a cell's capacity, type hash, or lock hash while checking
-/// the recipient-path owner refund.
-pub const ERR_LOAD_CELL: i8 = 17;
+pub const ERR_INSUFFICIENT_OWNER_REFUND: i8 = 7;
+/// Failed to load a cell's capacity, type hash, or lock hash.
+pub const ERR_LOAD_CELL: i8 = 8;
+/// A `u128` capacity sum overflowed.
+pub const ERR_OVERFLOW: i8 = 9;
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
-/// Fixed width of Tranfr lock script args: 32 + 32 + 8 = 72 bytes.
-pub const ARGS_LEN: usize = 72;
+/// Fixed width of Tranfr lock script args: 20 + 20 + 8 = 48 bytes.
+pub const ARGS_LEN: usize = 48;
 
-/// Fixed width of Tranfr WitnessArgs.lock: 1 + 65 = 66 bytes.
-pub const WITNESS_LOCK_LEN: usize = 66;
+/// Width of a lock-hash prefix (first 20 bytes of a 32-byte blake2b256 script hash).
+pub const LOCK_HASH_PREFIX_LEN: usize = 20;
 
 // ── Parsed types ─────────────────────────────────────────────────────────────
 
-/// Parsed 72-byte Tranfr script args.
+/// Parsed 48-byte Tranfr script args.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct TranfrArgs {
-    pub owner_lock_hash: [u8; 32],
-    pub recipient_lock_hash: [u8; 32],
+    pub owner_prefix: [u8; LOCK_HASH_PREFIX_LEN],
+    pub recipient_prefix: [u8; LOCK_HASH_PREFIX_LEN],
     pub deadline_since: u64,
-}
-
-/// Unlock mode indicated by `WitnessArgs.lock[0]`.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum UnlockMode {
-    Owner = 0x00,
-    Recipient = 0x01,
-}
-
-/// Parsed 66-byte Tranfr witness lock field.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct TranfrWitness {
-    pub mode: UnlockMode,
-    pub signature: [u8; 65],
 }
 
 // ── Parsing functions ────────────────────────────────────────────────────────
 
 /// Parses and validates Tranfr lock args from raw bytes.
-/// Returns ERR_ARGS_LEN if the slice is not exactly 72 bytes.
+/// Returns ERR_ARGS_LEN if the slice is not exactly 48 bytes.
 pub fn parse_tranfr_args(args: &[u8]) -> Result<TranfrArgs, i8> {
     if args.len() != ARGS_LEN {
         return Err(ERR_ARGS_LEN);
     }
 
-    let mut owner_lock_hash = [0u8; 32];
-    owner_lock_hash.copy_from_slice(&args[0..32]);
+    let mut owner_prefix = [0u8; LOCK_HASH_PREFIX_LEN];
+    owner_prefix.copy_from_slice(&args[0..20]);
 
-    let mut recipient_lock_hash = [0u8; 32];
-    recipient_lock_hash.copy_from_slice(&args[32..64]);
+    let mut recipient_prefix = [0u8; LOCK_HASH_PREFIX_LEN];
+    recipient_prefix.copy_from_slice(&args[20..40]);
 
-    let deadline_bytes: [u8; 8] = match args[64..72].try_into() {
+    let deadline_bytes: [u8; 8] = match args[40..48].try_into() {
         Ok(b) => b,
         Err(_) => return Err(ERR_ARGS_LEN),
     };
     let deadline_since = u64::from_le_bytes(deadline_bytes);
 
     Ok(TranfrArgs {
-        owner_lock_hash,
-        recipient_lock_hash,
+        owner_prefix,
+        recipient_prefix,
         deadline_since,
     })
-}
-
-/// Parses and validates the lock field from WitnessArgs.
-/// Returns ERR_WITNESS_LEN if not exactly 66 bytes.
-/// Returns ERR_UNKNOWN_MODE if mode byte is not 0x00 (Owner) or 0x01 (Recipient).
-pub fn parse_tranfr_witness_lock(lock_bytes: &[u8]) -> Result<TranfrWitness, i8> {
-    if lock_bytes.len() != WITNESS_LOCK_LEN {
-        return Err(ERR_WITNESS_LEN);
-    }
-
-    let mode = match lock_bytes[0] {
-        0x00 => UnlockMode::Owner,
-        0x01 => UnlockMode::Recipient,
-        _ => return Err(ERR_UNKNOWN_MODE),
-    };
-
-    let mut signature = [0u8; 65];
-    signature.copy_from_slice(&lock_bytes[1..66]);
-
-    Ok(TranfrWitness { mode, signature })
 }
 
 /// Loads the current script via syscall and parses Tranfr args from it.
@@ -176,13 +123,26 @@ pub fn load_and_parse_args() -> Result<TranfrArgs, i8> {
     parse_tranfr_args(args.as_ref())
 }
 
-/// Loads WitnessArgs for the first input in the script group and parses the lock field.
-pub fn load_and_parse_witness() -> Result<TranfrWitness, i8> {
-    let witness_args = load_witness_args(0, Source::GroupInput)
-        .map_err(|_| ERR_LOAD_WITNESS)?;
-    let lock_opt = witness_args.lock().to_opt().ok_or(ERR_LOAD_WITNESS)?;
-    let lock_bytes = lock_opt.raw_data();
-    parse_tranfr_witness_lock(lock_bytes.as_ref())
+// ── Authorizing-input check ──────────────────────────────────────────────────
+
+/// Whether any input *anywhere in the transaction* has a lock hash whose
+/// first 20 bytes equal `prefix`. Used for both the owner check (any input,
+/// not just this script's group — the owner's wallet cell need not share
+/// this lock) and the recipient check.
+pub fn any_input_lock_hash_has_prefix(prefix: &[u8; LOCK_HASH_PREFIX_LEN]) -> Result<bool, i8> {
+    let mut i = 0usize;
+    loop {
+        match load_cell_lock_hash(i, Source::Input) {
+            Ok(hash) => {
+                if &hash[0..LOCK_HASH_PREFIX_LEN] == prefix {
+                    return Ok(true);
+                }
+                i += 1;
+            }
+            Err(SysError::IndexOutOfBound) => return Ok(false),
+            Err(_) => return Err(ERR_LOAD_CELL),
+        }
+    }
 }
 
 // ── Recipient since gate ─────────────────────────────────────────────────────
@@ -232,9 +192,10 @@ fn verify_recipient_since(args: &TranfrArgs) -> Result<(), i8> {
 ///
 /// Concretely, in the recipient path only: sum the capacity of every input in
 /// this script group that carries a type script, and require the outputs
-/// locked to `owner_lock_hash` to total at least that sum. If no group input
-/// is typed, the rule is vacuous and the recipient takes everything. Sums are
-/// `u128` so that adding many `u64` capacities can never overflow.
+/// whose lock hash starts with `owner_prefix` to total at least that sum. If
+/// no group input is typed, the rule is vacuous and the recipient takes
+/// everything. Sums are `u128` (via `checked_add`) so overflow is detected
+/// rather than silently wrapping.
 ///
 /// The lock still constrains authorization only: it does not check the token
 /// output itself (amount, type, or destination). Preserving the tokens into a
@@ -249,7 +210,9 @@ fn verify_recipient_refund(args: &TranfrArgs) -> Result<(), i8> {
                 if type_hash.is_some() {
                     let cap =
                         load_cell_capacity(i, Source::GroupInput).map_err(|_| ERR_LOAD_CELL)?;
-                    typed_input_capacity += cap as u128;
+                    typed_input_capacity = typed_input_capacity
+                        .checked_add(cap as u128)
+                        .ok_or(ERR_OVERFLOW)?;
                 }
                 i += 1;
             }
@@ -268,9 +231,9 @@ fn verify_recipient_refund(args: &TranfrArgs) -> Result<(), i8> {
     loop {
         match load_cell_lock_hash(j, Source::Output) {
             Ok(lock_hash) => {
-                if lock_hash == args.owner_lock_hash {
+                if &lock_hash[0..LOCK_HASH_PREFIX_LEN] == &args.owner_prefix {
                     let cap = load_cell_capacity(j, Source::Output).map_err(|_| ERR_LOAD_CELL)?;
-                    owner_refund += cap as u128;
+                    owner_refund = owner_refund.checked_add(cap as u128).ok_or(ERR_OVERFLOW)?;
                 }
                 j += 1;
             }
@@ -288,44 +251,33 @@ fn verify_recipient_refund(args: &TranfrArgs) -> Result<(), i8> {
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
+fn run() -> Result<(), i8> {
+    let args = load_and_parse_args()?;
+
+    // OWNER path: unconditional. Any input anywhere in the transaction whose
+    // lock hash starts with owner_prefix authorizes the spend outright, no
+    // since check, ever.
+    if any_input_lock_hash_has_prefix(&args.owner_prefix)? {
+        return Ok(());
+    }
+
+    // RECIPIENT path: an input anywhere in the transaction must have a lock
+    // hash starting with recipient_prefix, AND every input in this script
+    // group must have reached the deadline, AND (for typed cells) the
+    // owner's capacity refund must be satisfied.
+    if any_input_lock_hash_has_prefix(&args.recipient_prefix)? {
+        verify_recipient_since(&args)?;
+        verify_recipient_refund(&args)?;
+        return Ok(());
+    }
+
+    Err(ERR_NO_AUTHORIZING_INPUT)
+}
+
 pub fn program_entry() -> i8 {
-    let args = match load_and_parse_args() {
-        Ok(args) => args,
-        Err(err) => return err,
-    };
-
-    let witness = match load_and_parse_witness() {
-        Ok(witness) => witness,
-        Err(err) => return err,
-    };
-
-    match witness.mode {
-        // Step 6: OWNER path is unconditional — a valid signature against
-        // owner_lock_hash succeeds outright, no since check, ever.
-        UnlockMode::Owner => {
-            match verify_signature_matches_lock_hash(&witness.signature, &args.owner_lock_hash) {
-                Ok(true) => 0,
-                Ok(false) => ERR_OWNER_SIG,
-                Err(err) => err,
-            }
-        }
-        // RECIPIENT path: valid signature against recipient_lock_hash AND
-        // the input's own `since` must be absolute epoch-with-fraction and
-        // at or past deadline_since.
-        UnlockMode::Recipient => {
-            match verify_signature_matches_lock_hash(&witness.signature, &args.recipient_lock_hash)
-            {
-                Ok(true) => match verify_recipient_since(&args) {
-                    Ok(()) => match verify_recipient_refund(&args) {
-                        Ok(()) => 0,
-                        Err(err) => err,
-                    },
-                    Err(err) => err,
-                },
-                Ok(false) => ERR_RECIPIENT_SIG,
-                Err(err) => err,
-            }
-        }
+    match run() {
+        Ok(()) => 0,
+        Err(err) => err,
     }
 }
 
@@ -335,15 +287,15 @@ mod tests {
 
     #[test]
     fn test_parse_tranfr_args_valid() {
-        let mut args = [0u8; 72];
-        args[0..32].fill(0xAA);
-        args[32..64].fill(0xBB);
+        let mut args = [0u8; 48];
+        args[0..20].fill(0xAA);
+        args[20..40].fill(0xBB);
         let deadline = 0x2000000000000050u64; // epoch-with-fraction absolute since
-        args[64..72].copy_from_slice(&deadline.to_le_bytes());
+        args[40..48].copy_from_slice(&deadline.to_le_bytes());
 
         let parsed = parse_tranfr_args(&args).expect("valid args");
-        assert_eq!(parsed.owner_lock_hash, [0xAA; 32]);
-        assert_eq!(parsed.recipient_lock_hash, [0xBB; 32]);
+        assert_eq!(parsed.owner_prefix, [0xAA; 20]);
+        assert_eq!(parsed.recipient_prefix, [0xBB; 20]);
         assert_eq!(parsed.deadline_since, deadline);
     }
 
@@ -360,87 +312,35 @@ mod tests {
     #[test]
     fn test_cross_language_golden_vectors_args() {
         // Vector 1: Uniform AA/BB
-        let hex1 = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb5000000000000020";
-        let bytes1 = decode_hex_exact::<72>(hex1);
+        let hex1 = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb5000000000000020";
+        let bytes1 = decode_hex_exact::<48>(hex1);
         let parsed1 = parse_tranfr_args(&bytes1).expect("vector 1 valid");
-        assert_eq!(parsed1.owner_lock_hash, [0xaa; 32]);
-        assert_eq!(parsed1.recipient_lock_hash, [0xbb; 32]);
+        assert_eq!(parsed1.owner_prefix, [0xaa; 20]);
+        assert_eq!(parsed1.recipient_prefix, [0xbb; 20]);
         assert_eq!(parsed1.deadline_since, 0x2000000000000050);
 
         // Vector 2: Zeros
-        let hex2 = "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010020";
-        let bytes2 = decode_hex_exact::<72>(hex2);
+        let hex2 = "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010020";
+        let bytes2 = decode_hex_exact::<48>(hex2);
         let parsed2 = parse_tranfr_args(&bytes2).expect("vector 2 valid");
-        assert_eq!(parsed2.owner_lock_hash, [0x00; 32]);
-        assert_eq!(parsed2.recipient_lock_hash, [0x00; 32]);
+        assert_eq!(parsed2.owner_prefix, [0x00; 20]);
+        assert_eq!(parsed2.recipient_prefix, [0x00; 20]);
         assert_eq!(parsed2.deadline_since, 0x2000010000000000);
 
-        // Vector 3: Testnet script hashes + 540-epoch deadline
-        let hex3 = "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8466606ff9d91930d0eece350366b822c40d602f10000000000000000000000001c02000000080720";
-        let bytes3 = decode_hex_exact::<72>(hex3);
+        // Vector 3: Testnet-style lock-hash prefixes + 540-epoch deadline
+        let hex3 = "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d466606ff9d91930d0eece350366b822c40d602f11c02000000080720";
+        let bytes3 = decode_hex_exact::<48>(hex3);
         let parsed3 = parse_tranfr_args(&bytes3).expect("vector 3 valid");
-        assert_eq!(parsed3.owner_lock_hash, decode_hex_exact::<32>("9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8"));
-        assert_eq!(parsed3.recipient_lock_hash, decode_hex_exact::<32>("466606ff9d91930d0eece350366b822c40d602f1000000000000000000000000"));
+        assert_eq!(parsed3.owner_prefix, decode_hex_exact::<20>("9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d"));
+        assert_eq!(parsed3.recipient_prefix, decode_hex_exact::<20>("466606ff9d91930d0eece350366b822c40d602f1"));
         assert_eq!(parsed3.deadline_since, 0x200708000000021c);
-    }
-
-    #[test]
-    fn test_cross_language_golden_vectors_witness() {
-        // Mode 0 (Owner)
-        let hex_owner = "0x001111111111111111111111111111111111111111111111111111111111111111222222222222222222222222222222222222222222222222222222222222222200";
-        let bytes_owner = decode_hex_exact::<66>(hex_owner);
-        let parsed_owner = parse_tranfr_witness_lock(&bytes_owner).expect("witness owner valid");
-        assert_eq!(parsed_owner.mode, UnlockMode::Owner);
-        assert_eq!(parsed_owner.signature[0..32], [0x11; 32]);
-        assert_eq!(parsed_owner.signature[32..64], [0x22; 32]);
-        assert_eq!(parsed_owner.signature[64], 0x00);
-
-        // Mode 1 (Recipient)
-        let hex_recipient = "0x013333333333333333333333333333333333333333333333333333333333333333444444444444444444444444444444444444444444444444444444444444444401";
-        let bytes_recipient = decode_hex_exact::<66>(hex_recipient);
-        let parsed_recipient = parse_tranfr_witness_lock(&bytes_recipient).expect("witness recipient valid");
-        assert_eq!(parsed_recipient.mode, UnlockMode::Recipient);
-        assert_eq!(parsed_recipient.signature[0..32], [0x33; 32]);
-        assert_eq!(parsed_recipient.signature[32..64], [0x44; 32]);
-        assert_eq!(parsed_recipient.signature[64], 0x01);
     }
 
     #[test]
     fn test_parse_tranfr_args_invalid_len() {
         assert_eq!(parse_tranfr_args(&[]).unwrap_err(), ERR_ARGS_LEN);
-        assert_eq!(parse_tranfr_args(&[0u8; 71]).unwrap_err(), ERR_ARGS_LEN);
-        assert_eq!(parse_tranfr_args(&[0u8; 73]).unwrap_err(), ERR_ARGS_LEN);
-    }
-
-    #[test]
-    fn test_parse_tranfr_witness_lock_valid() {
-        let mut lock = [0u8; 66];
-        lock[0] = 0x00; // Owner
-        lock[1..66].fill(0x11);
-        let parsed_owner = parse_tranfr_witness_lock(&lock).expect("valid owner witness");
-        assert_eq!(parsed_owner.mode, UnlockMode::Owner);
-        assert_eq!(parsed_owner.signature, [0x11; 65]);
-
-        lock[0] = 0x01; // Recipient
-        let parsed_recipient = parse_tranfr_witness_lock(&lock).expect("valid recipient witness");
-        assert_eq!(parsed_recipient.mode, UnlockMode::Recipient);
-        assert_eq!(parsed_recipient.signature, [0x11; 65]);
-    }
-
-    #[test]
-    fn test_parse_tranfr_witness_lock_invalid_len() {
-        assert_eq!(parse_tranfr_witness_lock(&[]).unwrap_err(), ERR_WITNESS_LEN);
-        assert_eq!(parse_tranfr_witness_lock(&[0u8; 65]).unwrap_err(), ERR_WITNESS_LEN);
-        assert_eq!(parse_tranfr_witness_lock(&[0u8; 67]).unwrap_err(), ERR_WITNESS_LEN);
-    }
-
-    #[test]
-    fn test_parse_tranfr_witness_lock_unknown_mode() {
-        let mut lock = [0u8; 66];
-        lock[0] = 0x02;
-        assert_eq!(parse_tranfr_witness_lock(&lock).unwrap_err(), ERR_UNKNOWN_MODE);
-        lock[0] = 0xFF;
-        assert_eq!(parse_tranfr_witness_lock(&lock).unwrap_err(), ERR_UNKNOWN_MODE);
+        assert_eq!(parse_tranfr_args(&[0u8; 47]).unwrap_err(), ERR_ARGS_LEN);
+        assert_eq!(parse_tranfr_args(&[0u8; 49]).unwrap_err(), ERR_ARGS_LEN);
     }
 
     fn since(flags: u8, epoch: u64, index: u64, length: u64) -> u64 {

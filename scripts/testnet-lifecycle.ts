@@ -5,15 +5,26 @@
  *   TRANFR_KEYS=keys.json TRANFR_LOG=log.json tsx scripts/testnet-lifecycle.ts start
  *   TRANFR_KEYS=keys.json TRANFR_LOG=log.json tsx scripts/testnet-lifecycle.ts finish
  *   TRANFR_KEYS=keys.json TRANFR_LOG=log.json tsx scripts/testnet-lifecycle.ts udt
+ *   TRANFR_KEYS=keys.json TRANFR_LOG=log.json tsx scripts/testnet-lifecycle.ts multisig
  *
  * keys.json: { funder, owner, recipient }, each { privateKey, address }.
  * The funder pays for creating cells (the demo's connected wallet); owner and
- * recipient need no funds for the plain (start/finish) flow. The `udt` phase is
- * the typed-cell lifecycle (docs/spec.md §5.1): it funds the recipient once (the
- * recipient brings capacity for the token cell, since the claim returns the
- * cell's whole capacity to the owner), mints a testnet xUDT into a Tranfr cell,
- * waits for the 1-epoch deadline, then claims it — refunding the capacity to the
- * owner and the tokens to the recipient. Private keys are never written to the log.
+ * recipient need no funds for the plain (start/finish) flow — this version of
+ * the lock has no witness of its own to sign, but the owner/recipient signer
+ * must still supply at least one of their own cells as an authorizing input
+ * (docs/spec.md), which the SDK (`completeInputsAddOne`) takes from the Tranfr
+ * cell itself if nothing else is available only when that signer also funds
+ * the spend; otherwise the signer needs a small cell of its own. The `udt`
+ * phase is the typed-cell lifecycle (docs/spec.md §5.1): it funds the
+ * recipient once (the recipient brings capacity for the token cell, since the
+ * claim returns the cell's whole capacity to the owner), mints a testnet xUDT
+ * into a Tranfr cell, waits for the 1-epoch deadline, then claims it —
+ * refunding the capacity to the owner and the tokens to the recipient. The
+ * `multisig` phase is the evidence that authorization is genuinely delegated:
+ * it runs the plain lifecycle with the owner role held by a 1-of-1 CKB
+ * multisig lock (not secp256k1_blake160) wrapping the same owner key, so a
+ * non-default lock authorizes the spend exactly like any other. Private keys
+ * are never written to the log.
  *
  * `start` creates three cells with a 1-epoch deadline:
  *   A: extended, then claimed by the recipient after the deadline;
@@ -28,7 +39,7 @@
  */
 import * as ccc from "@ckb-ccc/core";
 import fs from "node:fs";
-import { TranfrClient, decodeArgs, decodeWitnessLock } from "../sdk/src/index.js";
+import { TranfrClient, decodeArgs } from "../sdk/src/index.js";
 
 const CELL_CAPACITY = ccc.fixedPointFrom(200);
 const DURATION_EPOCHS = 1n;
@@ -85,6 +96,9 @@ for (const role of ["funder", "owner", "recipient"] as const) {
 
 const client = new ccc.ClientPublicTestnet();
 const tranfr = new TranfrClient({ client });
+
+const ownerSigner = new ccc.SignerCkbPrivateKey(client, keys.owner.privateKey);
+const recipientSigner = new ccc.SignerCkbPrivateKey(client, keys.recipient.privateKey);
 
 /** Same build as buildRecoveryClaim, minus the SDK's client-side deadline check. */
 class UncheckedClaimClient extends TranfrClient {
@@ -188,8 +202,13 @@ async function liveCell(log: Log, name: string): Promise<ccc.Cell> {
   return (await tranfr.getTranfrStatus(log.cells[name])).cell;
 }
 
-async function identity(privateKey: ccc.Hex) {
-  return (await new ccc.SignerCkbPrivateKey(client, privateKey).getAddressObjSecp256k1()).script;
+async function identity(signer: ccc.Signer) {
+  return (await signer.getRecommendedAddressObj()).script;
+}
+
+/** Which of `tx`'s inputs authorized the spend: the first one not equal to the Tranfr cell's own lock. */
+function authorizingInputLock(tx: ccc.Transaction, tranfrLock: ccc.Script): ccc.Script | undefined {
+  return tx.inputs.find((i) => !i.cellOutput?.lock.eq(tranfrLock))?.cellOutput?.lock;
 }
 
 async function start() {
@@ -202,8 +221,8 @@ async function start() {
       `create ${name}`,
       async () => {
         const tx = await tranfr.createTranfr({
-          ownerLock: await identity(keys.owner.privateKey),
-          recipientLock: await identity(keys.recipient.privateKey),
+          ownerLock: await identity(ownerSigner),
+          recipientLock: await identity(recipientSigner),
           capacity: CELL_CAPACITY,
           durationEpochs: DURATION_EPOCHS,
         });
@@ -227,7 +246,7 @@ async function start() {
       client.sendTransaction(
         await tranfr.renewTranfr({
           cell: await liveCell(log, "A"),
-          ownerPrivateKey: keys.owner.privateKey,
+          ownerSigner,
           newDurationEpochs: DURATION_EPOCHS,
         }),
       ),
@@ -242,13 +261,10 @@ async function start() {
   await sendStep(
     log,
     "owner reclaim C (before deadline)",
-    async () =>
-      client.sendTransaction(
-        await tranfr.buildOwnerReclaim({ cell: await liveCell(log, "C"), ownerPrivateKey: keys.owner.privateKey }),
-      ),
+    async () => client.sendTransaction(await tranfr.buildOwnerReclaim({ cell: await liveCell(log, "C"), ownerSigner })),
     async () => {
       delete log.cells.C;
-      return { deadline: createdC.detail!.deadline, paidTo: keys.owner.address, witnessMode: "OWNER" };
+      return { deadline: createdC.detail!.deadline, paidTo: keys.owner.address, authorization: "OWNER" };
     },
   );
 
@@ -258,16 +274,14 @@ async function start() {
   if (!done(log, sdkStep) || !done(log, nodeStep)) {
     const cellA = await liveCell(log, "A");
     if (!done(log, sdkStep)) {
-      const refusal = await expectFailure(() =>
-        tranfr.buildRecoveryClaim({ cell: cellA, recipientPrivateKey: keys.recipient.privateKey }),
-      );
+      const refusal = await expectFailure(() => tranfr.buildRecoveryClaim({ cell: cellA, recipientSigner }));
       if (!refusal) throw new Error("SDK built an early claim; expected it to refuse");
       record(log, sdkStep, { error: refusal });
     }
     if (!done(log, nodeStep)) {
       const early = await new UncheckedClaimClient({ client }).buildRecoveryClaim({
         cell: cellA,
-        recipientPrivateKey: keys.recipient.privateKey,
+        recipientSigner,
       });
       const rejection = await expectFailure(() => client.sendTransaction(early));
       if (!rejection) throw new Error("node accepted an early claim; expected rejection");
@@ -306,8 +320,8 @@ async function finish() {
     claimStep,
     async () => {
       const cellA = await liveCell(log, "A");
-      const claim = await tranfr.buildRecoveryClaim({ cell: cellA, recipientPrivateKey: keys.recipient.privateKey });
-      if (!claim.outputs[0].lock.eq(await identity(keys.recipient.privateKey))) {
+      const claim = await tranfr.buildRecoveryClaim({ cell: cellA, recipientSigner });
+      if (!claim.outputs[0].lock.eq(await identity(recipientSigner))) {
         throw new Error("claim output is not the recipient's lock");
       }
       claimDetail = {
@@ -315,7 +329,7 @@ async function finish() {
         inputSince: `0x${claim.inputs[0].since.toString(16)}`,
         paidTo: keys.recipient.address,
         amount: `${ccc.fixedPointToString(claim.outputs[0].capacity)} CKB`,
-        witnessMode: decodeWitnessLock(claim.getWitnessArgs(0)!.lock!).mode === 1 ? "RECIPIENT" : "OWNER",
+        authorization: "RECIPIENT",
       };
       return client.sendTransaction(claim);
     },
@@ -328,7 +342,7 @@ async function finish() {
     reclaimStep,
     async () => {
       const cellB = await liveCell(log, "B");
-      const reclaim = await tranfr.buildOwnerReclaim({ cell: cellB, ownerPrivateKey: keys.owner.privateKey });
+      const reclaim = await tranfr.buildOwnerReclaim({ cell: cellB, ownerSigner });
       reclaimDetail = {
         deadline: deadlineOf(cellB),
         paidTo: keys.owner.address,
@@ -375,7 +389,7 @@ async function udt() {
     "fund recipient (for UDT claim)",
     async () => {
       const tx = ccc.Transaction.from({
-        outputs: [{ lock: await identity(keys.recipient.privateKey), capacity: RECIPIENT_FUNDING }],
+        outputs: [{ lock: await identity(recipientSigner), capacity: RECIPIENT_FUNDING }],
         outputsData: ["0x"],
       });
       await tx.completeInputsByCapacity(funder);
@@ -391,8 +405,8 @@ async function udt() {
     "create U (UDT Tranfr cell)",
     async () => {
       const tx = await tranfr.createTranfr({
-        ownerLock: await identity(keys.owner.privateKey),
-        recipientLock: await identity(keys.recipient.privateKey),
+        ownerLock: await identity(ownerSigner),
+        recipientLock: await identity(recipientSigner),
         capacity: UDT_CELL_CAPACITY,
         durationEpochs: DURATION_EPOCHS,
       });
@@ -427,11 +441,11 @@ async function udt() {
     claimStep,
     async () => {
       const cellU = await liveCell(log, "U");
-      const ownerLock = await identity(keys.owner.privateKey);
-      const recipientLock = await identity(keys.recipient.privateKey);
+      const ownerLock = await identity(ownerSigner);
+      const recipientLock = await identity(recipientSigner);
       const claim = await tranfr.buildRecoveryClaim({
         cell: cellU,
-        recipientPrivateKey: keys.recipient.privateKey,
+        recipientSigner,
         ownerLock,
         cellDeps: udtCellDeps,
       });
@@ -448,7 +462,7 @@ async function udt() {
         inputSince: `0x${claim.inputs[0].since.toString(16)}`,
         ownerRefund: `${ccc.fixedPointToString(claim.outputs[0].capacity)} CKB to ${keys.owner.address}`,
         recipientTokens: `${ccc.udtBalanceFrom(claim.outputsData[1])} to ${keys.recipient.address}`,
-        witnessMode: decodeWitnessLock(claim.getWitnessArgs(0)!.lock!).mode === 1 ? "RECIPIENT" : "OWNER",
+        authorization: "RECIPIENT",
       };
       return client.sendTransaction(claim);
     },
@@ -463,10 +477,92 @@ async function udt() {
   }
 }
 
+// ── Non-secp256k1-lock lifecycle (evidence for delegated authorization) ─────
+//
+// Runs a single create -> reclaim round trip with the OWNER role held by a
+// 1-of-1 CKB multisig lock wrapping the owner's own key, instead of a plain
+// secp256k1_blake160 lock. Since this version of tranfr-lock authorizes by
+// lock-hash prefix alone, any lock the owner's wallet actually uses works —
+// this is the evidence that a non-default lock (here, system multisig; the
+// same holds for JoyID or any other lock CCC can sign for) can hold the
+// owner or recipient role (docs/security-model.md).
+const MULTISIG_FUNDING = ccc.fixedPointFrom(150);
+
+async function multisig() {
+  const log = loadLog();
+  const funder = new ccc.SignerCkbPrivateKey(client, keys.funder.privateKey);
+  const ownerMultisig = new ccc.SignerMultisigCkbPrivateKey(client, keys.owner.privateKey, {
+    publicKeys: [ownerSigner.publicKey],
+    threshold: 1,
+    mustMatch: 1,
+  });
+
+  // The multisig lock address starts with zero cells of its own. Fund it so
+  // the reclaim step later has a real cell locked to that address to use as
+  // its authorizing input (docs/spec.md): nothing funds this automatically.
+  await sendStep(
+    log,
+    "fund owner's multisig lock (for the reclaim's authorizing input)",
+    async () => {
+      const tx = ccc.Transaction.from({
+        outputs: [{ lock: await identity(ownerMultisig), capacity: MULTISIG_FUNDING }],
+        outputsData: ["0x"],
+      });
+      await tx.completeInputsByCapacity(funder);
+      await tx.completeFeeBy(funder);
+      return funder.sendTransaction(tx);
+    },
+    async () => ({ to: "owner's 1-of-1 multisig address", amount: `${ccc.fixedPointToString(MULTISIG_FUNDING)} CKB` }),
+  );
+
+  await sendStep(
+    log,
+    "create M (owner = 1-of-1 multisig lock)",
+    async () => {
+      const tx = await tranfr.createTranfr({
+        ownerLock: await identity(ownerMultisig),
+        recipientLock: await identity(recipientSigner),
+        capacity: CELL_CAPACITY,
+        durationEpochs: DURATION_EPOCHS,
+      });
+      await tx.completeInputsByCapacity(funder);
+      await tx.completeFeeBy(funder);
+      return funder.sendTransaction(tx);
+    },
+    async (txHash) => {
+      log.cells.M = { txHash, index: 0 };
+      return { ownerLockKind: "Secp256k1Multisig (1-of-1)", deadline: deadlineOf(await liveCell(log, "M")) };
+    },
+  );
+
+  await sendStep(
+    log,
+    "owner (multisig) reclaim M",
+    async () => {
+      const cellM = await liveCell(log, "M");
+      const reclaim = await tranfr.buildOwnerReclaim({ cell: cellM, ownerSigner: ownerMultisig });
+      const authLock = authorizingInputLock(reclaim, cellM.cellOutput.lock);
+      if (!authLock || !authLock.eq(await identity(ownerMultisig))) {
+        throw new Error("reclaim was not authorized by the multisig lock's own input");
+      }
+      return client.sendTransaction(reclaim);
+    },
+    async () => ({ paidTo: keys.owner.address, authorization: "OWNER (via 1-of-1 multisig, not secp256k1_blake160)" }),
+  );
+
+  const step = "status M after spend (expected: not live)";
+  if (!done(log, step)) {
+    const gone = await expectFailure(() => tranfr.getTranfrStatus(log.cells.M));
+    if (!gone) throw new Error("M still shows as live after being spent");
+    record(log, step, { error: gone });
+  }
+}
+
 const phase = process.argv[2];
 if (phase === "start") await start();
 else if (phase === "finish") await finish();
 else if (phase === "udt") await udt();
-else throw new Error("usage: testnet-lifecycle.ts start|finish|udt");
+else if (phase === "multisig") await multisig();
+else throw new Error("usage: testnet-lifecycle.ts start|finish|udt|multisig");
 // The CCC client keeps its RPC transport open; exit explicitly once the phase is done.
 process.exit(0);

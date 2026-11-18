@@ -29,13 +29,18 @@ without any of those tradeoffs.
 ## How it works
 
 A Tranfr cell is locked by one small lock script whose args name an
-**owner**, a **recipient**, and a **deadline** (an absolute epoch). The lock
-has two independent ways to unlock:
+**owner**, a **recipient**, and a **deadline** (an absolute epoch), each as a
+20-byte lock-hash prefix rather than a key. The lock verifies no signature
+and has no witness of its own: a spend is authorized by the *presence* of an
+input elsewhere in the transaction whose own lock hash matches one of those
+prefixes — so a role's security is exactly the security of whatever lock its
+holder already uses (`docs/security-model.md`). The lock has two independent
+ways to unlock:
 
-| Path | Who signs | When it's valid |
+| Path | Authorized by | When it's valid |
 |---|---|---|
-| **Owner** | Owner key | Always, with no time check at all |
-| **Recipient** | Recipient key | Only once the chain has reached the deadline |
+| **Owner** | An input in the transaction locked to the owner's own lock | Always, with no time check at all |
+| **Recipient** | An input in the transaction locked to the recipient's own lock | Only once the chain has reached the deadline |
 
 Everything else is built from these two paths:
 
@@ -54,7 +59,7 @@ Everything else is built from these two paths:
 The recipient's transaction must declare a `since` value at or past the
 deadline. CKB consensus won't include a transaction in a block until the
 chain reaches every input's `since`, so the recipient can't claim early,
-however the transaction is signed.
+regardless of who authorizes the spend.
 
 ### Why the owner path has no time limit
 
@@ -80,14 +85,23 @@ limits: [`docs/security-model.md`](docs/security-model.md).
 - **The testnet deployment is upgradeable.** It uses Type ID, so whoever
   holds the deployer key can replace the script for every Tranfr cell. This
   must not carry over to a mainnet deployment.
-- **Owner and recipient must be standard CKB secp256k1 keys** (default-lock
-  addresses). The lock can't verify JoyID, MetaMask/Omnilock, multisig or
-  other signers, so a connected CCC wallet can fund a Tranfr cell but can't
-  act as its owner or recipient. The SDK refuses other lock types.
+- **Authorization is delegated, with no restriction on lock type.** Owner and
+  recipient can now be any lock — a multisig, JoyID, a hardware wallet's own
+  scheme — because the lock only checks that a matching input is present, not
+  that a specific signature verifies. The flip side: a role given a lock
+  anyone can satisfy (such as `always-success`) hands that role to everyone,
+  and the on-chain lock itself cannot tell the difference. The SDK's
+  `warnIfUnsafeLock` only warns on a handful of known-unsafe locks; it is not
+  a guarantee.
 - **It doesn't protect against a stolen owner key.** The owner path is
   unconditional, so a thief with the owner key has full control. Tranfr
   covers inactivity and key loss, not theft.
 - **Single recipient only.** No social or threshold recovery.
+- **The typed-cell refund check has a known cross-lock-group gap** (tracked
+  in issue #1): a transaction with multiple recipient-path Tranfr groups
+  sharing the same owner isn't protected against the same owner-locked
+  output being counted toward more than one group's refund obligation. Not
+  fixed in this revision — see `docs/security-model.md` §5.2.
 - **Epoch-based deadlines.** An epoch is roughly 4 hours and drifts with
   difficulty; 540 epochs measured at about 90 days. Wall-clock estimates are
   approximate.
@@ -100,29 +114,29 @@ limits: [`docs/security-model.md`](docs/security-model.md).
 
 ## Testnet deployment
 
+This is the input-presence-authorization binary (`docs/spec.md` v2) — no
+witness, no on-chain signature verification, much smaller than the
+signature-based v1 binary it replaces (kept as superseded in
+[`docs/deployment.md`](docs/deployment.md)).
+
 | Field | Value |
 |---|---|
 | Network | CKB Testnet (Pudge) |
-| `code_hash` | `0x258d2a85b854c9a1ae9824a2c60aa88e32a95d81a9386f734275629918dd757a` |
+| `code_hash` | `0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb` |
 | `hash_type` | `type` (Type ID) |
-| Cell dep | [`0xd0e66d4f3c401a949b8baa1f15fd11fcbdb5625542b58ff20b40bfdaac7969a6`](https://pudge.explorer.nervos.org/transaction/0xd0e66d4f3c401a949b8baa1f15fd11fcbdb5625542b58ff20b40bfdaac7969a6) index `0`, `dep_type = code` |
-| Binary data hash | `0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59` |
-
-This is the lock binary **with** the typed-cell capacity-refund rule
-(`docs/spec.md` §5.1). The earlier pre-refund deployment is kept as superseded in
-[`docs/deployment.md`](docs/deployment.md). The lifecycle was re-run against this
-deployment, covering a full plain lifecycle and a UDT cell whose recipient claim
-refunds the 200 CKB capacity to the owner and hands the 1,000,000 tokens to the
-recipient — see [`docs/testnet-evidence.md`](docs/testnet-evidence.md).
+| Cell dep | [`0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc`](https://pudge.explorer.nervos.org/transaction/0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc) index `0`, `dep_type = code` |
+| Binary data hash | `0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7` |
 
 Build and deploy steps for reproducing these hashes are in
 [`docs/deployment.md`](docs/deployment.md). The build hash has so far been
 produced on one machine only; an independent rebuild hasn't been done yet.
+The full lifecycle (plain, UDT, and a non-`secp256k1_blake160`-lock case) has
+been re-run against this deployment — see "Test coverage" below.
 
 ## Repository structure
 
 ```
-contracts/tranfr-lock/   Lock script (Rust, ckb-std): args/witness parsing, both unlock paths
+contracts/tranfr-lock/   Lock script (Rust, ckb-std): args parsing, both unlock paths, no witness of its own
 tests/                   ckb-testtool integration and adversarial tests for the lock
 reference/               Rust since-comparison (used by the lock) and golden vectors
 sdk/                     TypeScript SDK on CCC (incl. the TS since-comparison); builds to sdk/dist
@@ -139,8 +153,8 @@ Requirements: Rust with the `riscv64imac-unknown-none-elf` target and clang
 ```bash
 npm install
 
-npm run test:contract    # 56 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
-npm run test:sdk         # 47 SDK tests, incl. the TypeScript since-comparison
+npm run test:contract    # 40 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
+npm run test:sdk         # 44 SDK tests, incl. the TypeScript since-comparison
 npm run build            # SDK -> sdk/dist (JS + .d.ts); the package entry points
 npm run typecheck
 
@@ -160,11 +174,12 @@ await tx.completeInputsByCapacity(signer);
 await tx.completeFeeBy(signer);
 await signer.sendTransaction(tx);
 
-// Status, renew, reclaim, claim. The spends come back signed; the fee is paid from the cell.
+// Status, renew, reclaim, claim. Each builder adds one of the signer's own
+// cells as the authorizing input, pays the fee from it, and signs with it.
 const status = await tranfr.getTranfrStatus(outPoint);
-const renew = await tranfr.renewTranfr({ cell: status.cell, ownerPrivateKey });
-const reclaim = await tranfr.buildOwnerReclaim({ cell: status.cell, ownerPrivateKey });
-const claim = await tranfr.buildRecoveryClaim({ cell: status.cell, recipientPrivateKey }); // throws before the deadline
+const renew = await tranfr.renewTranfr({ cell: status.cell, ownerSigner });
+const reclaim = await tranfr.buildOwnerReclaim({ cell: status.cell, ownerSigner });
+const claim = await tranfr.buildRecoveryClaim({ cell: status.cell, recipientSigner }); // throws before the deadline
 await tranfr.client.sendTransaction(claim);
 ```
 
@@ -201,12 +216,12 @@ window.__TRANFR_HOST__ = { name: "Acme Wallet", privateKey: "0x…" };
 With no host present the demo generates the account itself and keeps the key
 in local storage; fund that address from the faucet before deploying.
 
-The host supplies a key because the lock accepts a raw secp256k1 signature
-resolving to a standard `secp256k1_blake160` lock (`docs/security-model.md`),
-and the SDK's renew/reclaim/claim builders take the key directly. A host that
-will only sign on the user's behalf — the normal case for a production wallet
-— needs the SDK to accept a sign callback instead. That is the one SDK change
-a real integration requires; see `demo/src/host.ts`.
+The host supplies a key because the demo builds a `ccc.Signer` from it for the
+SDK's renew/reclaim/claim builders (`ownerSigner`/`recipientSigner`). Since
+authorization is delegated (`docs/security-model.md`), any lock the host
+already uses works — a production wallet integration can pass its own
+`ccc.Signer` implementation instead of a raw private key; see
+`demo/src/host.ts`.
 
 ### Deploying the demo
 
@@ -249,18 +264,23 @@ deployed site is opened.
 
 ## Test coverage
 
-- **Lock script:** the owner path succeeds before, at and after the deadline,
-  with any `since`, and even with a malformed deadline. The recipient path
-  succeeds exactly at the deadline and is rejected one step before it. Ratio
-  edge cases are covered (equal ratios with different denominators, 16-bit
-  maximum denominators, epoch 0, the maximum epoch). The recipient path
-  rejects degenerate `(0, 0)` fractions, relative or other-metric `since`,
-  early inputs hidden in a multi-input group, mode-byte swaps, wrong signers,
-  tampered and malformed signatures and witnesses, and signature replay.
-  For typed cells it checks the recipient-path capacity refund: a claim with no
-  refund or an underpaid one fails, a full refund passes, a plain claim is
-  unaffected, and a mixed typed/plain group only needs the typed part refunded.
-  All tests use real secp256k1 signatures under `ckb-testtool`.
+- **Lock script:** the owner path succeeds with an owner-authorizing input
+  present (before, at and after the deadline, with any `since`, even with a
+  malformed deadline) and fails without one. The recipient path succeeds
+  exactly at the deadline with a recipient-authorizing input present, and is
+  rejected one step before it, with no such input, or with the wrong role's
+  input alone. Prefix matching is checked at the boundary (a candidate
+  differing only in the last byte, or matching only the first 19 bytes, both
+  fail). Ratio edge cases are covered (equal ratios with different
+  denominators, 16-bit maximum denominators, epoch 0, the maximum epoch). The
+  recipient path rejects degenerate `(0, 0)` fractions, relative or
+  other-metric `since`, and early inputs hidden in a multi-input group. For
+  typed cells it checks the recipient-path capacity refund: a claim with no
+  refund or an underpaid one fails, an exact refund passes, multiple typed
+  inputs and multiple owner outputs sum correctly, a plain claim is
+  unaffected, and a mixed typed/plain group only needs the typed part
+  refunded. All tests run under `ckb-testtool`; none involve a signature —
+  this lock verifies none.
 - **Composition evaluation:** a `ckb-testtool` suite
   (`tests/src/composition.rs`) that runs the real deployed Time Lock and Cheque
   (RFC 0039) testnet binaries, vendored under `contracts/deployed/`. It confirms
@@ -270,48 +290,54 @@ deployed site is opened.
   Cheque error 8 (`SenderCapacityNotSame`), and the owner is locked out for 6
   epochs (error 11). See [`docs/composition-evaluation.md`](docs/composition-evaluation.md).
 - **Shared comparison:** one test suite run against both the Rust and
-  TypeScript ports, plus byte-for-byte golden vectors for the args and
-  witness encodings.
+  TypeScript ports, plus byte-for-byte golden vectors for the args encoding.
 - **SDK:** eligibility boundaries, status decoding, deadline arithmetic,
-  signer-key recovery from every produced signature, minimum-capacity and
-  lock-type guards, type-script preservation, and the typed-cell claim that
-  refunds the capacity to the owner and funds the recipient's token cell.
+  asserting the built transaction's authorizing input matches the signer's
+  own lock, acceptance of (and a warning for) non-secp256k1 and known-unsafe
+  locks, type-script preservation, and the typed-cell claim that refunds the
+  capacity to the owner and funds the recipient's token cell.
 
 **On testnet:** the full lifecycle (create, extend, owner reclaim before and
-after the deadline, a recipient claim refused early by the node itself, and a
-recipient claim after the deadline paid to the recipient) was run with
-SDK-built transactions. Every transaction hash is in
-[`docs/testnet-evidence.md`](docs/testnet-evidence.md). That original run
-predates the typed-cell refund rule and covers plain CKB cells only. The lock
-has since been redeployed with the refund rule and re-run against that
-deployment, covering both a plain lifecycle and a UDT cell; those hashes are in
-the "Refund-rule re-run" section of the evidence doc.
+after the deadline, a recipient claim refused early both by the SDK and by
+the node itself, and a recipient claim after the deadline paid to the
+recipient) was run with SDK-built transactions against the deployed
+input-presence-authorization lock, plus the typed-cell (UDT) lifecycle and a
+full round trip with the owner role held by a 1-of-1 CKB multisig lock
+instead of a plain `secp256k1_blake160` key — the evidence that
+authorization is genuinely delegated, not just permissive in theory. Every
+transaction hash is in [`docs/testnet-evidence.md`](docs/testnet-evidence.md).
+The prior (signature-based, v1) evidence in that same file is kept only as a
+historical record.
 
 The demo UI was also clicked through on testnet with Playwright
 (`demo/e2e/`): keys generated in the UI, a wallet connected through the CCC
-connector, then create, renew, reclaim and claim, with screenshots.
+connector, then create, renew, reclaim and claim, with screenshots. That run
+predates this revision and has not been repeated against the new deployment.
 
-**Not yet verified:** a real wallet (JoyID, MetaMask) behind the connector (the
-Playwright run used an injected EIP-6963 test wallet), an independent rebuild
-of the deployed binary, and an external audit.
+**Not yet verified:** the demo UI against the redeployed contract, a real
+wallet (JoyID, MetaMask) behind the connector, an independent rebuild of the
+deployed binary, and an external audit.
 
 ## Roadmap
 
 | Status | Item |
 |---|---|
-| Done | Lock script, adversarial test suite, testnet deployment |
+| Done | Lock script, adversarial test suite, testnet deployment (signature-based, superseded) |
 | Done | TypeScript SDK and testnet demo |
 | Done | Specification and security model |
-| Done | Full lifecycle on testnet with SDK-built transactions ([evidence](docs/testnet-evidence.md)) |
-| Done | Demo UI click-through on testnet (Playwright, EIP-6963 test wallet) |
-| Next | Try the demo with a real wallet (JoyID, MetaMask) |
-| Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell), independent build reproduction, external audit |
-| Future | Multi-recipient/threshold recovery; support for other signer types |
+| Done | Full lifecycle on testnet with SDK-built transactions, signature-based lock ([evidence](docs/testnet-evidence.md), superseded) |
+| Done | Demo UI click-through on testnet (Playwright, EIP-6963 test wallet), signature-based lock |
+| Done | Rewrite: input-presence authorization replaces signature verification (`docs/spec.md` v2) — removes the secp256k1/witness restriction, shrinks the binary |
+| Done | Redeploy the input-presence-authorization binary to testnet |
+| Done | Re-run the plain, UDT, and non-secp256k1-lock lifecycles on testnet against the new deployment ([evidence](docs/testnet-evidence.md)) |
+| Next | Re-run the demo UI click-through against the new deployment; try the demo with a real wallet (JoyID, MetaMask) |
+| Before mainnet | Fix or test around the typed-cell refund rule's cross-lock-group gap (issue #1); immutable deployment (`data1`, or a locked Type ID cell); independent build reproduction; external audit |
+| Future | Multi-recipient/threshold recovery |
 
 ## References
 
 - [CKB RFC 0017: Transaction valid since](https://github.com/nervosnetwork/rfcs), the `since` encoding and epoch-with-fraction semantics
-- [`nervosnetwork/ckb-system-scripts`](https://github.com/nervosnetwork/ckb-system-scripts): `secp256k1_blake160_sighash_all.c` and `check_since`, which the signature and `since` logic port
+- [`nervosnetwork/ckb-system-scripts`](https://github.com/nervosnetwork/ckb-system-scripts): `check_since` (`c/common.h`) and `epoch_number_with_fraction_cmp` (`c/utils.h`), which the `since` logic ports
 - [`ckb-devrel/ccc`](https://github.com/ckb-devrel/ccc): the SDK foundation and wallet connector
 - [`nervosnetwork/ckb-script-templates`](https://github.com/nervosnetwork/ckb-script-templates): contract scaffold
 

@@ -1,12 +1,30 @@
 # Deployment
 
-## Status: DEPLOYED (Testnet) — typed-cell refund-rule binary
+## Status: DEPLOYED (Testnet) — input-presence-authorization binary (v2)
 
-The lock binary **with** the typed-cell capacity-refund rule (`docs/spec.md`
-§5.1) is deployed on CKB Testnet (Pudge) using a native Type ID type script, and
-confirmed on-chain. `sdk/src/config.ts` (`TRANFR_TESTNET_CONFIG`) points here.
+The lock binary with input-presence authorization (`docs/spec.md` v2: no
+witness, no signature verification, 48-byte args) is deployed on CKB Testnet
+(Pudge) using a native Type ID type script, and confirmed on-chain.
+`sdk/src/config.ts` (`TRANFR_TESTNET_CONFIG`) points here.
 
 ## Deployment Details
+
+| Field | Value |
+|---|---|
+| Network / Genesis | `ckb_testnet` (`0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606`) |
+| Transaction Hash (`tx_hash`) | `0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc` |
+| Output Index | `0` |
+| Cell Capacity | 110,118 CKB (`11011800000000` Shannons) |
+| `code_hash` (Type ID) | `0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb` |
+| `hash_type` | `type` |
+| Binary Data Hash (`data_hash`) | `0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7` |
+| Explorer Link | [View on CKB Testnet Explorer](https://pudge.explorer.nervos.org/transaction/0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc) |
+
+Deployer address (funded the deployment): `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvap25ph43qd3f7yxtgmmqwa343hgj2mpsh6ct9r`.
+
+## Previous deployments (superseded — signature-based lock, v1)
+
+### Typed-cell refund-rule binary (most recent v1 deployment)
 
 | Field | Value |
 |---|---|
@@ -19,9 +37,7 @@ confirmed on-chain. `sdk/src/config.ts` (`TRANFR_TESTNET_CONFIG`) points here.
 | Binary Data Hash (`data_hash`) | `0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59` |
 | Explorer Link | [View on CKB Testnet Explorer](https://pudge.explorer.nervos.org/transaction/0xd0e66d4f3c401a949b8baa1f15fd11fcbdb5625542b58ff20b40bfdaac7969a6) |
 
-Deployer address (funded the deployment): `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvap25ph43qd3f7yxtgmmqwa343hgj2mpsh6ct9r`.
-
-## Previous deployment (superseded — pre-refund binary)
+### Pre-refund binary (earliest v1 deployment)
 
 | Field | Value |
 |---|---|
@@ -44,30 +60,34 @@ To use `tranfr-lock` in CKB transactions:
 ```typescript
 const TRANFR_CELL_DEP = {
   outPoint: {
-    txHash: "0xd0e66d4f3c401a949b8baa1f15fd11fcbdb5625542b58ff20b40bfdaac7969a6",
+    txHash: "0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc",
     index: 0,
   },
   depType: "code",
 };
 
 const TRANFR_SCRIPT_CONFIG = {
-  codeHash: "0x258d2a85b854c9a1ae9824a2c60aa88e32a95d81a9386f734275629918dd757a",
+  codeHash: "0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb",
   hashType: "type",
 };
 ```
 
 ## Build artifact (local, unverified by a second machine)
 
-Current binary — **with** the typed-cell refund rule (`docs/spec.md` §5.1):
+Current binary — input-presence authorization (`docs/spec.md` v2), no
+witness or on-chain signature verification:
 
 | Field | Value |
 |---|---|
 | Binary | `build/release/tranfr-lock` (`make build CONTRACT=tranfr-lock`) |
-| Size | 109992 bytes |
-| sha256 | `71e3aaa4cc0612bdc616b0ce2da5a2d7cc80a365458c2320db32ab5a0ab3dcc9` |
-| CKB data hash (blake2b-256, `ckb-default-hash`) | `0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59` |
+| Size | 40824 bytes |
+| sha256 | `4e92e66d95b7430c88d22879d7f65ed7ca45534f8a9698a03384f272dc8ed1ce` |
+| CKB data hash (blake2b-256, `ckb-default-hash`) | `0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7` |
 
-Superseded (pre-refund) binary: size 108600, sha256
+Superseded (v1, signature-based) binaries: typed-cell refund-rule binary size
+109992, sha256 `71e3aaa4cc0612bdc616b0ce2da5a2d7cc80a365458c2320db32ab5a0ab3dcc9`,
+data hash `0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59`;
+pre-refund binary size 108600, sha256
 `866da13128580f22d9bcf713ffd1f2fb6286bf512e2870744ccdb9d7288feb0e`, data hash
 `0x24a5f576896042fa4583b9536189edfd21731c3d82f29ba28395a8145d77da3d`.
 
@@ -80,15 +100,15 @@ The `make build` run ends with a `tranfr-lock-sim` package error from the
 template's simulator step. The binary is already copied by then; the error is
 unrelated to the artifact.
 
-## Deployment Script (Step 10 / Step 11)
+## Deployment Script
 
 A reproducible deployment script powered by `@ckb-ccc/core` is located at `scripts/deploy.ts`. It deploys the compiled binary to CKB testnet using native Type ID (`hash_type = type`) so the deployed contract reference remains upgradeable.
 
 ### Prerequisites
 
-- Build artifact: `build/release/tranfr-lock` (109,992 bytes, current refund-rule binary)
+- Build artifact: `build/release/tranfr-lock` (40,824 bytes, current input-presence-authorization binary)
 - Node.js & dependencies (`npm install`)
-- A funded CKB testnet private key with at least ~110,118 CKB (to cover cell capacity + tx fee). Faucet available at: [https://faucet.nervos.org/](https://faucet.nervos.org/).
+- A funded CKB testnet private key with at least ~41,000 CKB (to cover cell capacity + tx fee). Faucet available at: [https://faucet.nervos.org/](https://faucet.nervos.org/).
 
 ### Running the Deployment
 
@@ -106,8 +126,7 @@ CKB_TESTNET_PRIVATE_KEY=0x<YOUR_PRIVATE_KEY> npm run deploy
 ## Status: Complete
 
 1. Official testnet identity confirmed: `ckb_testnet`, genesis `0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606`.
-2. Refund-rule binary deployed with Type ID script to preserve upgradeability.
-3. Broadcasted and confirmed: tx `0xd0e66d4f3c401a949b8baa1f15fd11fcbdb5625542b58ff20b40bfdaac7969a6`.
-4. Type ID `code_hash`: `0x258d2a85b854c9a1ae9824a2c60aa88e32a95d81a9386f734275629918dd757a`.
-
+2. Input-presence-authorization binary (v2) deployed with Type ID script to preserve upgradeability.
+3. Broadcasted and confirmed: tx `0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc`.
+4. Type ID `code_hash`: `0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb`.
 

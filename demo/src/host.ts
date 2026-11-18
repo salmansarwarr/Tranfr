@@ -14,13 +14,12 @@ import { loadStored, saveStored } from "./storage";
  *
  *     window.__TRANFR_HOST__ = { name: "Acme Wallet", privateKey: "0x…" };
  *
- * The key is required because Tranfr's lock accepts a raw secp256k1 signature
- * resolving to a standard secp256k1_blake160 lock (docs/security-model.md), and
- * the SDK's renew / reclaim / claim builders take `ownerPrivateKey` or
- * `recipientPrivateKey` directly. A host that will only sign on the user's
- * behalf — the normal case for a production wallet — needs the SDK to accept a
- * sign callback instead; that is not supported yet, and is the one SDK change
- * a real integration requires.
+ * The key is used to build a `ccc.Signer` for the SDK's renew / reclaim /
+ * claim builders (`ownerSigner` / `recipientSigner`, docs/security-model.md):
+ * authorization is delegated, so any lock the signer's wallet actually uses
+ * works, and a host that only signs on the user's behalf — the normal case
+ * for a production wallet — can pass its own `ccc.Signer` implementation
+ * instead of a raw private key.
  */
 export interface TranfrHost {
   /** Wallet name shown beside the account. */

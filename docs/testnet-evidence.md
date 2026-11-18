@@ -1,5 +1,101 @@
 # Testnet evidence: full lifecycle
 
+> **Current evidence: the v2 run below** (input-presence authorization). The
+> two runs after it are kept as a historical record of v1 (the
+> signature-verifying lock, superseded) and no longer describe the deployed
+> contract.
+
+## v2 run: input-presence authorization (current)
+
+Run on CKB testnet (Pudge) on 2026-11-17/18 against the deployed v2 lock
+(`code_hash 0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb`,
+`hash_type = type`; see `docs/deployment.md`). Covers the plain lifecycle, the
+UDT (typed-cell refund) lifecycle, and — specific to this revision — a full
+round trip with the owner role held by a 1-of-1 CKB multisig lock instead of
+a plain `secp256k1_blake160` key, as evidence that authorization is genuinely
+delegated to whatever lock a role's holder uses (`docs/security-model.md`
+§2.4). Driven by `scripts/testnet-lifecycle.ts` (`start`/`finish`/`udt`/`multisig`),
+the same SDK calls the demo makes. The `finish` and `udt` phases, each with a
+~1-epoch wait for their cells' deadlines, were run concurrently in the
+background rather than back-to-back, since neither depends on the other.
+
+Keys (freshly generated for this run):
+
+| Role | Address |
+|---|---|
+| Funder | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqdm7gujnrfnth52k8s52025ks2m7qw53msgda5lj` |
+| Owner | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvyhy9vlmlrux4np97f73ucy8ulzveph3q90yaau` |
+| Recipient | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq0uapeu3rayg5e8k6m5cufqaae9f3tr8sge7qexw` |
+
+Epochs are shown as `number+index/length`.
+
+### Plain lifecycle (`start` + `finish`)
+
+Three 200 CKB cells were created, each with a 1-epoch deadline: **A**
+(extended, then claimed by the recipient), **B** (reclaimed by the owner
+after the deadline), **C** (reclaimed by the owner before the deadline).
+Unlike v1, the owner's and recipient's builders each needed one of their own
+cells present as the authorizing input (`docs/security-model.md` §5.4) — no
+signature is verified by the lock itself.
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Create A | [`0x7f575e5a…255c14d`](https://pudge.explorer.nervos.org/transaction/0x7f575e5a8cf5ea529f4439f7e261ccaeaeef47046d3cb8b0151b0fbdd255c14d) | 23096204 | 14209+352/1800 | 200 CKB, deadline 14210+349/1800 |
+| Create B | [`0x5f797945…1de984ac`](https://pudge.explorer.nervos.org/transaction/0x5f79794584b991cd011d086b1032bdcbedf914dfe4442167cccf84631de984ac) | 23096207 | 14209+355/1800 | 200 CKB, deadline 14210+44/225 |
+| Create C | [`0xd602c85d…d9010c14789`](https://pudge.explorer.nervos.org/transaction/0xd602c85da22a13c8fa940bf12783f76248245a96704631bb9acc9d9010c14789) | 23096210 | 14209+358/1800 | 200 CKB, deadline 14210+71/360 |
+| Renew A (heartbeat) | [`0x495791ad…af84b7fe38`](https://pudge.explorer.nervos.org/transaction/0x495791adc0c93a293c9a36132b91a125fd9229628447cb93f22a59af84b7fe38) | 23096214 | 14209+362/1800 | deadline 14210+349/1800 → 14210+359/1800; authorized by an owner-locked input |
+| Owner reclaim C (before deadline) | [`0x6dc63dfb…80868ec8516e`](https://pudge.explorer.nervos.org/transaction/0x6dc63dfb246fdca08f480e12a8db2fbe2b8ada43e168070b776d80868ec8516e) | 23096218 | 14209+366/1800 | paid to owner; owner path is unconditional, no since check |
+| Early claim A, via SDK | — | — | — | refused client-side: *"Recovery is not yet eligible: the embedded deadline has not passed"* |
+| Early claim A, SDK check bypassed, sent to node | — | — | — | rejected by the node: `Immature(Inputs[0]): the transaction is immature because of the since requirement` — consensus itself enforces the deadline, independent of the SDK |
+| Recipient claim A (after deadline) | [`0x06219744…fce0375cc`](https://pudge.explorer.nervos.org/transaction/0x0621974443fdd4655cc66c08e2577fbfab6fda551e29923b0b7e2c0fce0375cc) | 23099680 | 14211+228/1800 | 200 CKB to recipient; `since 0x2007080167003782`; authorized by a recipient-locked input |
+| Owner reclaim B (after deadline) | [`0x7677b4a5…2cb6ec656`](https://pudge.explorer.nervos.org/transaction/0x7677b4a5e1061bdb3ef8e18f785bbbd78b6f98c43bfef54a81dc0bc2cb6ec656) | 23099683 | 14211+231/1800 | 200 CKB to owner; owner can still reclaim after the deadline (§4.1) |
+
+Both A and B were confirmed no-longer-live immediately after being spent.
+
+### UDT (typed-cell) lifecycle (`udt`)
+
+A 200 CKB cell **U** carrying a testnet xUDT (1,000,000 units) was created
+with a 1-epoch deadline. The recipient's claim must refund the cell's whole
+capacity to the owner and keep the tokens in a separately-funded cell
+(`docs/spec.md` §5.1) — the lock itself enforces only the capacity refund.
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund recipient (for the token cell) | [`0x8ea30edd…3618aaee6cf`](https://pudge.explorer.nervos.org/transaction/0x8ea30edd35941ad9978cb5b56b7a414a17f7d4340791ddc13bd9c3618aaee6cf) | 23096235 | 14209+383/1800 | 300 CKB to recipient |
+| Create U (UDT Tranfr cell) | [`0xa944cea3…134fc435e`](https://pudge.explorer.nervos.org/transaction/0xa944cea3fe3d52f70022f0ec4b72bf571075810603b08a6dde40696134fc435e) | 23096239 | 14209+387/1800 | 1,000,000 xUDT, deadline 14210+383/1800 |
+| Recipient claim U (after deadline) | [`0x6be28ad5…149b7beb0`](https://pudge.explorer.nervos.org/transaction/0x6be28ad5203995d0372bda607a48a32b14574eb0763921fd035aa29149b7beb0) | 23099685 | 14211+233/1800 | 200 CKB capacity refunded to owner (plain CKB); 1,000,000 xUDT to recipient; `since 0x200708017f003782`; authorized by a recipient-locked input |
+
+U was confirmed no-longer-live immediately after being claimed.
+
+### Non-`secp256k1_blake160` owner lock (`multisig`)
+
+The evidence specific to this revision: the owner role held by a 1-of-1 CKB
+multisig lock (`Secp256k1Multisig`), not the default secp256k1 lock, with a
+full create → reclaim round trip.
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund the multisig lock | [`0x715ec3a6…894bdc9dbc`](https://pudge.explorer.nervos.org/transaction/0x715ec3a65a6534e730933925ccd2c68c3e76ee82f48293aa7ab0cd894bdc9dbc) | 23096223 | 14209+371/1800 | 150 CKB to the owner's 1-of-1 multisig address — needed since that address starts with no cells of its own |
+| Create M (owner = 1-of-1 multisig) | [`0xe1868bc8…c02bba288`](https://pudge.explorer.nervos.org/transaction/0xe1868bc86aa0a2f545be2571d33550a2427e5455c5ddb0bd0a6755fc02bba288) | 23096226 | 14209+374/1800 | 200 CKB, deadline 14210+371/1800, `owner_lock_hash_prefix` = the multisig lock's prefix |
+| Owner (multisig) reclaim M | [`0x48d3cd80…5d292f2aab2`](https://pudge.explorer.nervos.org/transaction/0x48d3cd8096c76574d580b21bdbb74625a8f6bf2ee01f221632e075d292f2aab2) | 23096229 | 14209+377/1800 | 200 CKB to owner; authorized by an input locked to the 1-of-1 multisig, not a `secp256k1_blake160` lock |
+
+M was confirmed no-longer-live immediately after being reclaimed.
+
+**Takeaway:** every transaction above was built by the unmodified SDK
+(`ownerSigner`/`recipientSigner` builder params) and accepted by consensus on
+the first attempt — no retries, no manual fixes between steps. The multisig
+run in particular confirms `docs/security-model.md` §2.4's central claim end
+to end: a role's authorization comes from whatever lock its holder actually
+uses, not from a fixed signature scheme the contract itself verifies.
+
+---
+
+> **Below this point: superseded (v1, signature-based lock).** Both runs
+> recorded here were made against the signature-verifying lock binary
+> (`docs/spec.md`'s prior revision: 72-byte args, owner/recipient prove
+> themselves by recovering a secp256k1 signature), kept as a historical
+> record only.
+
 > **Two runs are recorded here.** The **refund-rule re-run**
 > ([bottom of this file](#refund-rule-re-run)) is the current one: it was made
 > against the deployed lock binary **with** the typed-cell capacity-refund rule

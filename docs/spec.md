@@ -1,70 +1,46 @@
-# Tranfr — Protocol Specification (v1)
+# Tranfr — Protocol Specification (v2)
 
-Status: **final for v1.** Matches the `tranfr-lock` contract in `contracts/tranfr-lock/` and the testnet deployment in `docs/deployment.md`. The byte layouts in §2–§4 are a versioned interface: changing any of them breaks every existing cell and both codecs (Rust and TypeScript), so they change only with a new script version, never in place.
+Status: **final for v2.** Matches the `tranfr-lock` contract in `contracts/tranfr-lock/`. v2 replaces v1's signature-verifying lock with an input-presence-authorization lock: see §1 and `docs/security-model.md` for what that changes. The deployment in `docs/deployment.md` is pending redeploy of this version's binary — see §8.
 
 See `docs/security-model.md` for the reasoning behind these rules, the trust assumptions, and the known limitations.
 
 ## 1. Mechanism summary
 
-A Tranfr cell is locked by a single custom lock script with two independent unlock paths:
+A Tranfr cell is locked by a single custom lock script with two independent unlock paths. **Authorization is delegated**: the lock verifies no signature and has no witness of its own. A spend is authorized by the *presence*, elsewhere in the transaction, of an input whose own lock hash starts with a stored prefix — so the security of a role is exactly the security of whatever lock its holder already uses (`docs/security-model.md`).
 
-- **OWNER path**: unconditional. The owner can spend the cell at any time, for any reason (reclaim, renew, change recipient). No time check is ever applied to this path.
-- **RECIPIENT path**: conditional on a deadline embedded in the cell's own lock args. The recipient can only spend the cell once the transaction's declared `since` value for each of its Tranfr inputs is at or past that deadline (§5). On a **typed** cell (one carrying a type script, such as a UDT), the recipient keeps the tokens but the cell's CKB capacity must be returned to the owner (§5.1); a plain CKB cell is taken in full, as before.
+- **OWNER path**: unconditional. If any input anywhere in the transaction has a lock hash whose first 20 bytes equal `owner_lock_hash_prefix`, the owner can spend the cell at any time, for any reason (reclaim, renew, change recipient). No time check is ever applied to this path.
+- **RECIPIENT path**: conditional on a deadline embedded in the cell's own lock args, and on an input anywhere in the transaction matching `recipient_lock_hash_prefix`. The recipient can only spend the cell once the transaction's declared `since` value for each of its Tranfr inputs is at or past that deadline (§5). On a **typed** cell (one carrying a type script, such as a UDT), the recipient keeps the tokens but the cell's CKB capacity must be returned to the owner (§5.1); a plain CKB cell is taken in full, as before.
 
 There is no separate on-chain "heartbeat" transaction type. Renewal is an ordinary owner-path spend that recreates the cell with a new deadline (and optionally a new recipient).
 
 ## 2. Lock script args
 
-Fixed-width, 72 bytes total. No molecule schema: the layout is small and fixed, so it is hand-parsed.
+Fixed-width, 48 bytes total. No molecule schema: the layout is small and fixed, so it is hand-parsed.
 
 | Field | Offset | Size | Description |
 |---|---|---|---|
-| `owner_lock_hash` | 0 | 32 bytes | `blake2b256` script hash of the owner's `secp256k1_blake160_sighash_all` lock (see §3.1). |
-| `recipient_lock_hash` | 32 | 32 bytes | `blake2b256` script hash of the recipient's `secp256k1_blake160_sighash_all` lock. |
-| `deadline_since` | 64 | 8 bytes | A CKB `since` value (RFC 0017 encoding, little-endian u64): the earliest point at which the recipient path becomes valid. **Must** be absolute + epoch-with-fraction (§4). Any other encoding makes the recipient path permanently unusable for that cell; the owner path is unaffected. |
+| `owner_lock_hash_prefix` | 0 | 20 bytes | First 20 bytes of the `blake2b256` script hash of the owner's own lock — whatever lock the owner's wallet already uses (§1). |
+| `recipient_lock_hash_prefix` | 20 | 20 bytes | First 20 bytes of the `blake2b256` script hash of the recipient's own lock. |
+| `deadline_since` | 40 | 8 bytes | A CKB `since` value (RFC 0017 encoding, little-endian u64): the earliest point at which the recipient path becomes valid. **Must** be absolute + epoch-with-fraction (§4). Any other encoding makes the recipient path permanently unusable for that cell; the owner path is unaffected. |
 
-Total args length: **72 bytes exactly**. The script rejects any other length (`ERR_ARGS_LEN`, §7).
+Total args length: **48 bytes exactly**. The script rejects any other length (`ERR_ARGS_LEN`, §7). Minimum cell capacity: 8 (capacity) + 32 (lock code_hash) + 1 (lock hash_type) + 48 (lock args) = **89 CKB**.
 
-Full 32-byte script hashes are used rather than the 20-byte blake160 truncation older scripts such as `cheque` use. This is a new script with no legacy constraint, and full hashes avoid the reduced collision margin truncation brings. The cost is 24 extra bytes per cell.
+20-byte prefixes, not full 32-byte hashes, are used here: unlike v1 (`docs/spec.md`'s prior revision), this version only needs to recognize *which* role authorized a spend by comparing against other inputs' own lock hashes (also computed by CKB, truncated the same way), not to recover and compare a signer's implied lock from scratch. The 12-byte saving per role keeps the args — and the minimum cell capacity — smaller. The truncation does cost collision margin relative to a full hash (`docs/security-model.md`).
 
 A lock script never runs when its cell is *created*, only when it is spent. Nothing on chain checks these args at creation time: anyone can create a cell with any owner, recipient, or deadline value. Readers must validate a cell's args rather than trust that a cell was built by the SDK.
 
-## 3. Witness layout
+## 3. Unlock logic
 
-The signature and path selector live in `WitnessArgs.lock`, the standard slot for lock-script-specific witness data. Args hold only cell state; per-spend data lives in the witness.
+No witness, no mode byte: the lock reads only the script args and the transaction's own inputs/outputs. In order:
 
-| Field | Offset | Size | Description |
-|---|---|---|---|
-| `mode` | 0 | 1 byte | `0x00` = OWNER path, `0x01` = RECIPIENT path. Any other value is rejected (`ERR_UNKNOWN_MODE`). |
-| `signature` | 1 | 65 bytes | Recoverable secp256k1 signature (`r[32] ‖ s[32] ‖ recovery_id[1]`), the same format as the standard `secp256k1_blake160_sighash_all` lock. |
+1. **Owner path.** Pass if any input in the transaction has a lock hash whose first 20 bytes equal `owner_lock_hash_prefix`. No other condition.
+2. **Recipient path.** Otherwise, pass only if all of these hold:
+   - Some input in the transaction has a lock hash matching `recipient_lock_hash_prefix`.
+   - Every input *in this script's group* has an absolute epoch-with-fraction `since` at or after `deadline_since` (§5), using the existing comparison, including degenerate-fraction normalization.
+   - The typed-cell refund rule holds (§5.1).
+3. Otherwise, fail (`ERR_NO_AUTHORIZING_INPUT`).
 
-Total `WitnessArgs.lock` length: **66 bytes exactly** (`ERR_WITNESS_LEN` otherwise). The script reads the witness at the first input of its script group; a missing or malformed `WitnessArgs` is `ERR_LOAD_WITNESS`.
-
-### 3.1 What the signature must prove
-
-The signed message is the `secp256k1_blake160_sighash_all` message, ported verbatim from that script's C source (`contracts/tranfr-lock/src/crypto.rs`):
-
-1. `blake2b256` with CKB's `ckb-default-hash` personalization over:
-2. the transaction hash, then
-3. the length (u64 LE) and bytes of the script group's first witness, **with its whole 66-byte lock field zero-filled**, then
-4. the length and bytes of every other witness in the script group, then
-5. the length and bytes of every witness beyond the transaction's input count.
-
-The script recovers the public key from the signature, serializes it compressed (33 bytes, CKB's convention), computes `blake160(pubkey)` (the first 20 bytes of the personalized `blake2b256`), and builds the implied standard lock:
-
-```
-Script {
-  code_hash: 0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8,  // secp256k1_blake160_sighash_all
-  hash_type: type,
-  args:      blake160(pubkey),
-}
-```
-
-It then compares that script's hash against `owner_lock_hash` (mode `0x00`) or `recipient_lock_hash` (mode `0x01`).
-
-Consequence: **owner and recipient must be plain secp256k1 keys with standard CKB default-lock addresses.** A hash of any other lock (JoyID, Omnilock with Ethereum or Bitcoin auth, multisig, etc.) can be stored in the args, but no signature will ever match it, so that role becomes permanently unusable.
-
-Because step 3 zero-fills the whole lock field, the `mode` byte is not covered by the signature. This is safe because each mode checks the recovered key against a different stored hash (`docs/security-model.md` §4.3).
+Consequence: **a role's security is exactly the security of whatever lock its holder chose.** A hash prefix collision aside, nothing stops an owner or recipient from using a multisig, JoyID, or any other lock CCC (or any wallet) can produce and spend from — but equally nothing stops them from using a lock anyone can satisfy (`always-success`), which hands control of the cell to everyone, not just them (`docs/security-model.md`).
 
 ## 4. `deadline_since` encoding (RFC 0017 epoch-with-fraction, absolute)
 
@@ -117,73 +93,70 @@ epoch_fraction_gte((E1, I1, L1), (E2, I2, L2)) =
 
 The `since` value is chosen by whoever builds the transaction, but consensus only admits a transaction into a block whose epoch is at or past every input's absolute `since`. Requiring `since ≥ deadline` therefore means the claim can't be committed before the chain actually reaches the deadline. The check runs against the chain at inclusion time, not at signing time.
 
-The comparison is implemented once in `reference/since-cmp-rs` (Rust, used by the contract) and once in `sdk/src/since-cmp.ts` (TypeScript, used by the SDK). Both are ports of `epoch_number_with_fraction_cmp` and `check_since` from `nervosnetwork/ckb-system-scripts`, with the same test suite.
+The comparison is implemented once in `reference/since-cmp-rs` (Rust, used by the contract) and once in `sdk/src/since-cmp.ts` (TypeScript, used by the SDK). Both are ports of `epoch_number_with_fraction_cmp` and `check_since` from `nervosnetwork/ckb-system-scripts`, with the same test suite. This part of the design is unchanged from v1.
 
 ### 5.1 Typed cells: the capacity returns to the owner
 
 A typed cell — one carrying a type script, for example a UDT — needs CKB capacity only so the token cell can exist on chain. Without this rule, a recipient claiming such a cell would take both the tokens and all of that backing CKB, so an owner who deliberately left only tokens would also be giving away the capacity.
 
-On the **recipient path only**, after the signature and `since` gate pass, the script:
+On the **recipient path only**, after the authorizing-input and `since` checks pass, the script:
 
-1. sums the capacity of every input **in this script group** that carries a type script (`typed_input_capacity`), as a `u128`;
+1. sums the capacity of every input **in this script group** that carries a type script (`typed_input_capacity`), as a `u128` (via `checked_add`, `ERR_OVERFLOW` on overflow);
 2. if that sum is zero (no typed input — a plain claim), the rule is satisfied and the recipient takes everything, exactly as before;
-3. otherwise sums the capacity of every **output** whose lock hash equals `owner_lock_hash` (`owner_refund`), as a `u128`, and requires `owner_refund >= typed_input_capacity`, failing with `ERR_INSUFFICIENT_OWNER_REFUND` otherwise.
+3. otherwise sums the capacity of every **output** whose lock hash starts with `owner_lock_hash_prefix` (`owner_refund`), as a `u128`, and requires `owner_refund >= typed_input_capacity`, failing with `ERR_INSUFFICIENT_OWNER_REFUND` otherwise.
 
 Notes and limits:
 
-- **The owner path is unchanged.** The owner can still spend a typed cell wholesale — capacity and tokens together — with no refund (§4.1 of the security model). This rule applies to the recipient path only.
-- **The lock enforces the capacity refund only.** It does not check the token output itself — not the type script carried forward, the amount, or that the tokens reach the recipient. Preserving the tokens into a recipient-locked output is the transaction builder's responsibility (the SDK's `buildRecoveryClaim`), exactly as the lock leaves every other output shape to the builder (§6).
-- **Lock hashes are compared, not reconstructed.** "Outputs locked to the owner" means outputs whose full 32-byte lock-script hash equals the stored `owner_lock_hash`. This is one syscall per output (`load_cell_lock_hash`) and needs no knowledge of the owner's lock structure — one of the reasons the args keep the full 32-byte hash rather than a 20-byte pubkey hash.
+- **The owner path is unchanged.** The owner can still spend a typed cell wholesale — capacity and tokens together — with no refund (`docs/security-model.md` §4.1). This rule applies to the recipient path only.
+- **The lock enforces the capacity refund only.** It does not check the token output itself — not the type script carried forward, the amount, or that the tokens reach the recipient. Preserving the tokens into a recipient-locked output is the transaction builder's job (the SDK's `buildRecoveryClaim`), exactly as the lock leaves every other output shape to the builder (§6).
+- **Prefixes are compared, not full hashes.** "Outputs locked to the owner" means outputs whose lock-script hash's first 20 bytes equal `owner_lock_hash_prefix` — the same prefix match the authorizing-input check uses (§3), and the same collision-margin tradeoff (§2).
+- **This check is local to one script group.** When a transaction contains multiple recipient-path lock groups that share the same owner, each group's refund requirement is checked against the transaction's outputs independently; the comparisons do not prevent the same owner-locked output capacity from being counted toward more than one group's obligation. This is a known, documented limitation carried over unchanged from the prior version (tracked in issue #1); it is not addressed by this revision. Treat multi-group transactions sharing an owner as unverified until a transaction-wide aggregate check or an explicit non-overlapping allocation is added.
 - **The recipient funds the new token cell.** Because the whole capacity returns to the owner, the recipient must bring fresh capacity for the token cell they keep. `buildRecoveryClaim` does this from the recipient's own cells.
 
 ## 6. Transaction-level behaviour
 
-- **Script groups.** CKB runs a lock script once per group of inputs sharing the same lock script, args included. One witness at the group's first input covers the whole group, as with the standard secp256k1 lock.
-- **Every input's `since` is checked.** On the recipient path the script loops over every input in the group (`ERR_LOAD_SINCE` if that syscall fails). Checking only the first input would let a recipient pair a mature input with a second unmatured cell sharing the same lock, and claim it early.
+- **Script groups.** CKB runs a lock script once per group of inputs sharing the same lock script, args included.
+- **The authorizing input can be anywhere in the transaction.** Unlike the deadline check (next point), the owner/recipient prefix match scans every input in the transaction (`Source::Input`), not just this script's group — the authorizing wallet cell need not share this lock.
+- **Every input in the group is checked against the deadline.** On the recipient path the script loops over every input in the group (`ERR_LOAD_SINCE` if that syscall fails). Checking only the first input would let a recipient pair a mature input with a second unmatured cell sharing the same lock, and claim it early.
 - **Owner path ignores `since`.** Any `since` (none, relative, other metric) is accepted on the owner path, including on a cell whose `deadline_since` is malformed.
-- **Outputs are almost unconstrained.** The lock checks authorization only, with one exception: on the recipient path, a typed input forces enough capacity to outputs locked to `owner_lock_hash` (§5.1). It otherwise doesn't constrain where outputs go, whether a renewed cell keeps the same owner, or what happens to a type script on the cell. Those are the transaction builder's responsibility (`docs/security-model.md` §5).
-- **Replay.** The signature commits to the transaction hash, so it can't be moved to another transaction or another cell.
+- **Outputs are almost unconstrained.** The lock checks authorization only, with one exception: on the recipient path, a typed input forces enough capacity to outputs locked to `owner_lock_hash_prefix` (§5.1). It otherwise doesn't constrain where outputs go, whether a renewed cell keeps the same owner, or what happens to a type script on the cell. Those are the transaction builder's responsibility (`docs/security-model.md` §5).
+- **Replay.** Unlike v1, this lock does not itself bind a transaction via a signature — that protection now comes entirely from the authorizing input's own lock (whatever CKB requires to spend it). A transaction spending a Tranfr cell is only as replay-resistant as the wallet cell that authorizes it.
 
 ## 7. Error codes
 
 | Code | Name | Meaning |
 |---|---|---|
 | 0 | — | Success. |
-| 1 | `ERR_UNKNOWN_MODE` | `mode` byte is not `0x00` or `0x01`. |
-| 2 | `ERR_ARGS_LEN` | Args are not exactly 72 bytes. |
-| 3 | `ERR_WITNESS_LEN` | `WitnessArgs.lock` is not exactly 66 bytes. |
-| 4 | `ERR_LOAD_WITNESS` | `WitnessArgs` missing, empty, malformed, or has no lock field. |
-| 5 | `ERR_OWNER_SIG` | OWNER mode: recovered key's implied lock hash ≠ `owner_lock_hash`. |
-| 6 | `ERR_RECIPIENT_SIG` | RECIPIENT mode: recovered key's implied lock hash ≠ `recipient_lock_hash`. |
-| 7 | `ERR_RELATIVE_SINCE` | RECIPIENT mode: an input's `since` has the relative flag set. |
-| 8 | `ERR_SINCE_NOT_ELIGIBLE` | RECIPIENT mode: wrong metric, malformed `deadline_since`, or deadline not yet reached. |
-| 9 | `ERR_LOAD_SCRIPT` | Could not load the script. |
-| 10 | `ERR_LOAD_TX_HASH` | Could not load the transaction hash for the signing message. |
-| 11 | `ERR_SIGHASH_WITNESS` | Could not load or parse a witness for the signing message. |
-| 12 | `ERR_CALCULATE_INPUTS` | Could not count transaction inputs for the signing message. |
-| 13 | `ERR_SECP_PARSE_SIGNATURE` | Signature bytes invalid (bad `r`/`s` or recovery id). |
-| 14 | `ERR_SECP_RECOVER_PUBKEY` | Public key recovery failed. |
-| 15 | `ERR_LOAD_SINCE` | Could not load an input's `since`. |
-| 16 | `ERR_INSUFFICIENT_OWNER_REFUND` | RECIPIENT mode, typed cell: outputs locked to `owner_lock_hash` don't total the summed capacity of the typed inputs (§5.1). |
-| 17 | `ERR_LOAD_CELL` | Could not load a cell's capacity, type hash, or lock hash while checking the owner refund. |
+| 1 | `ERR_ARGS_LEN` | Args are not exactly 48 bytes. |
+| 2 | `ERR_NO_AUTHORIZING_INPUT` | No input in the transaction matches `owner_lock_hash_prefix`, and none matches `recipient_lock_hash_prefix` either. |
+| 3 | `ERR_RELATIVE_SINCE` | RECIPIENT path: an input's `since` has the relative flag set. |
+| 4 | `ERR_SINCE_NOT_ELIGIBLE` | RECIPIENT path: wrong metric, malformed `deadline_since`, or deadline not yet reached. |
+| 5 | `ERR_LOAD_SCRIPT` | Could not load the script. |
+| 6 | `ERR_LOAD_SINCE` | Could not load an input's `since`. |
+| 7 | `ERR_INSUFFICIENT_OWNER_REFUND` | RECIPIENT path, typed cell: outputs locked to `owner_lock_hash_prefix` don't total the summed capacity of the typed inputs in this group (§5.1). |
+| 8 | `ERR_LOAD_CELL` | Could not load a cell's capacity, type hash, or lock hash. |
+| 9 | `ERR_OVERFLOW` | A `u128` capacity sum overflowed (§5.1). |
 
-The recipient path checks the signature before the `since` gate, so a wrong signer always gets 6, even before the deadline.
+The recipient path checks for a recipient-locked input, then the `since` gate, then the refund gate, each with its own error, so an unauthorized attempt and an on-time-but-underfunded attempt are always distinguishable.
 
 ## 8. Deployment reference (testnet)
 
 | Field | Value |
 |---|---|
 | Network | CKB Testnet (Pudge), genesis `0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606` |
-| `code_hash` | `0x258d2a85b854c9a1ae9824a2c60aa88e32a95d81a9386f734275629918dd757a` (Type ID) |
+| `code_hash` | `0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb` (Type ID) |
 | `hash_type` | `type` |
-| Cell dep | `0xd0e66d4f3c401a949b8baa1f15fd11fcbdb5625542b58ff20b40bfdaac7969a6` index `0`, `dep_type = code` |
-| Binary data hash | `0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59` |
+| Cell dep | `0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc` index `0`, `dep_type = code` |
+| Binary data hash | `0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7` |
 
-Because the deployment uses Type ID, cells reference the script by its type hash, not its code. Whoever controls the code cell can replace the binary for every Tranfr cell. This is acceptable for a testnet proof of concept and must not carry over to mainnet as-is (`docs/security-model.md` §2.1). Details and reproduction steps: `docs/deployment.md`.
+This is the input-presence-authorization binary (§1–§3 above), 40,824 bytes — much smaller than the signature-verifying v1 binary it replaces, which is kept as superseded in `docs/deployment.md`'s "previous deployments" section.
 
-## 9. Non-goals for v1
+Because the deployment uses Type ID, cells reference the script by its type hash, not its code. Whoever controls the code cell can replace the binary for every Tranfr cell. This is acceptable for a testnet proof of concept and must not carry over to mainnet as-is (`docs/security-model.md` §2.1).
 
-- No multi-recipient or threshold recovery: `recipient_lock_hash` is a single value, not a list or Merkle root.
-- No signer types other than `secp256k1_blake160_sighash_all` for owner or recipient (§3.1).
+## 9. Non-goals for v2
+
+- No multi-recipient or threshold recovery: `recipient_lock_hash_prefix` is a single value, not a list or Merkle root.
+- No restriction on signer types for owner or recipient (contrast v1 §3.1, non-goal removed): authorization is delegated to whatever lock each role's holder already uses, for better or worse (§1, §3).
+- No cross-lock-group refund invariant for the typed-cell rule (§5.1): a transaction with multiple recipient-path groups sharing the same owner is not protected against an output capacity being credited toward more than one group's obligation. Carried over unverified from the prior version; tracked in issue #1.
 - No on-chain distinction between "heartbeat" and "recipient change": both are owner-path spends producing a new cell. The distinction exists only in the SDK (`renewTranfr`).
 - The lock mostly ignores the type field, with the single exception of the recipient-path capacity refund for typed cells (§5.1); it does not inspect the token type, amount, or destination. The SDK preserves a cell's type script and data when spending it (splitting the capacity and tokens on a recipient claim), but only creates plain CKB cells (`docs/security-model.md` §5.2).

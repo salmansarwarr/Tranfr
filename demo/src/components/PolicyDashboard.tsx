@@ -88,10 +88,10 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   // Open the dashboard in the role the loaded keys can actually act in.
   useEffect(() => {
     if (!status) return;
-    const isOwner = owner?.lockHash === status.ownerLockHash;
-    const isRecipient = recipient?.lockHash === status.recipientLockHash;
+    const isOwner = owner?.lockHashPrefix === status.ownerLockHashPrefix;
+    const isRecipient = recipient?.lockHashPrefix === status.recipientLockHashPrefix;
     setViewingAs(!isOwner && isRecipient ? "recipient" : "owner");
-  }, [status?.ownerLockHash, status?.recipientLockHash, owner?.lockHash, recipient?.lockHash]);
+  }, [status?.ownerLockHashPrefix, status?.recipientLockHashPrefix, owner?.lockHashPrefix, recipient?.lockHashPrefix]);
 
   async function run(label: string, build: () => Promise<ccc.Transaction>, after: (txHash: ccc.Hex) => void) {
     setBusy(label);
@@ -167,8 +167,8 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
 
   const deadlineEpoch = sinceToEpoch(status.deadlineSince);
   const currentEpoch = sinceToEpoch(status.currentEpochSince);
-  const isOwner = owner?.lockHash === status.ownerLockHash;
-  const isRecipient = recipient?.lockHash === status.recipientLockHash;
+  const isOwner = owner?.lockHashPrefix === status.ownerLockHashPrefix;
+  const isRecipient = recipient?.lockHashPrefix === status.recipientLockHashPrefix;
   const claimable = status.isClaimable;
   const deadlineMs = clock ? estimateEpochTimeMs(clock, epochToNumber(deadlineEpoch)) : undefined;
   const remainingMs = deadlineMs === undefined ? undefined : deadlineMs - now;
@@ -191,7 +191,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
       async () =>
         tranfr.renewTranfr({
           cell: status!.cell,
-          ownerPrivateKey: owner!.privateKey,
+          ownerSigner: owner!.signer,
           newDurationEpochs: epochs ? BigInt(Number(epochs)) : undefined,
           allowEarlierDeadline: allowEarlier,
           newRecipientLock: newRecipient.trim() ? await scriptFromAddress(newRecipient) : undefined,
@@ -255,13 +255,13 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
             <div className="account-grid">
               <div className="account-card">
                 <span>OWNER</span>
-                <strong title={status.ownerLockHash}>{shortHex(status.ownerLockHash)}</strong>
+                <strong title={status.ownerLockHashPrefix}>{shortHex(status.ownerLockHashPrefix)}</strong>
                 <p>{claimable ? "Can still spend · reclaim" : "Can spend · heartbeat · reclaim"}</p>
                 {isOwner && <span className="account-tag">{walletMode ? "your account" : "your owner key"}</span>}
               </div>
               <div className="account-card">
                 <span>RECOVERY RECIPIENT</span>
-                <strong title={status.recipientLockHash}>{shortHex(status.recipientLockHash)}</strong>
+                <strong title={status.recipientLockHashPrefix}>{shortHex(status.recipientLockHashPrefix)}</strong>
                 <p>{claimable ? "Can claim (now)" : "Blocked by time-lock"}</p>
                 {isRecipient && (
                   <span className="account-tag">{walletMode ? "your account" : "your recipient key"}</span>
@@ -310,7 +310,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                           async () =>
                             tranfr.buildOwnerReclaim({
                               cell: status.cell,
-                              ownerPrivateKey: owner!.privateKey,
+                              ownerSigner: owner!.signer,
                               toLock: reclaimTo.trim() ? await scriptFromAddress(reclaimTo) : undefined,
                             }),
                           props.onSpent,
@@ -419,7 +419,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         async () =>
                           tranfr.buildRecoveryClaim({
                             cell: status.cell,
-                            recipientPrivateKey: recipient!.privateKey,
+                            recipientSigner: recipient!.signer,
                             toLock: claimTo.trim() ? await scriptFromAddress(claimTo) : undefined,
                           }),
                         props.onSpent,
