@@ -103,14 +103,15 @@ On the **recipient path only**, after the authorizing-input and `since` checks p
 
 1. sums the capacity of every input **in this script group** that carries a type script (`typed_input_capacity`), as a `u128` (via `checked_add`, `ERR_OVERFLOW` on overflow);
 2. if that sum is zero (no typed input — a plain claim), the rule is satisfied and the recipient takes everything, exactly as before;
-3. otherwise sums the capacity of every **output** whose lock hash starts with `owner_lock_hash_prefix` (`owner_refund`), as a `u128`, and requires `owner_refund >= typed_input_capacity`, failing with `ERR_INSUFFICIENT_OWNER_REFUND` otherwise.
+3. otherwise locates this group's own first input's transaction-wide index (`own_group_first_input_index`: the lowest `Source::Input` index whose lock hash equals this script's own hash, via `load_script_hash()`), and requires the **single output at that same index** (`Source::Output`) to be locked to `owner_lock_hash_prefix` with capacity at least `typed_input_capacity`, failing with `ERR_INSUFFICIENT_OWNER_REFUND` otherwise.
 
 Notes and limits:
 
 - **The owner path is unchanged.** The owner can still spend a typed cell wholesale — capacity and tokens together — with no refund (`docs/security-model.md` §4.1). This rule applies to the recipient path only.
 - **The lock enforces the capacity refund only.** It does not check the token output itself — not the type script carried forward, the amount, or that the tokens reach the recipient. Preserving the tokens into a recipient-locked output is the transaction builder's job (the SDK's `buildRecoveryClaim`), exactly as the lock leaves every other output shape to the builder (§6).
-- **Prefixes are compared, not full hashes.** "Outputs locked to the owner" means outputs whose lock-script hash's first 20 bytes equal `owner_lock_hash_prefix` — the same prefix match the authorizing-input check uses (§3), and the same collision-margin tradeoff (§2).
-- **This check is local to one script group.** When a transaction contains multiple recipient-path lock groups that share the same owner, each group's refund requirement is checked against the transaction's outputs independently; the comparisons do not prevent the same owner-locked output capacity from being counted toward more than one group's obligation. This is a known, documented limitation carried over unchanged from the prior version (tracked in issue #1); it is not addressed by this revision. Treat multi-group transactions sharing an owner as unverified until a transaction-wide aggregate check or an explicit non-overlapping allocation is added.
+- **Prefixes are compared, not full hashes.** "The anchor output locked to the owner" means its lock-script hash's first 20 bytes equal `owner_lock_hash_prefix` — the same prefix match the authorizing-input check uses (§3), and the same collision-margin tradeoff (§2).
+- **The refund is anchored to a position, not scanned transaction-wide (issue #1, fixed).** An earlier revision summed every output whose lock matched the owner prefix, transaction-wide, against this group's own typed-input sum. That let two recipient-path groups sharing the same owner each pass by counting the same owner-locked output — each group's check saw the full output and compared only against its own obligation, so the owner was effectively paid once for two groups' worth of refund. Anchoring to `own_group_first_input_index` closes this: every input belongs to exactly one script group, so the anchor index — and therefore the anchor output — can never be shared between two groups. `docs/security-model.md` §4.6 has the full reasoning; `tests/src/tests.rs`'s `two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund` exercises it directly.
+- **Multiple typed inputs in one group still sum together,** but the combined total must now appear in that single anchor output rather than being split across several owner-locked outputs — splitting the refund across outputs is no longer supported, since only the anchor position is consulted.
 - **The recipient funds the new token cell.** Because the whole capacity returns to the owner, the recipient must bring fresh capacity for the token cell they keep. `buildRecoveryClaim` does this from the recipient's own cells.
 
 ## 6. Transaction-level behaviour
@@ -133,9 +134,10 @@ Notes and limits:
 | 4 | `ERR_SINCE_NOT_ELIGIBLE` | RECIPIENT path: wrong metric, malformed `deadline_since`, or deadline not yet reached. |
 | 5 | `ERR_LOAD_SCRIPT` | Could not load the script. |
 | 6 | `ERR_LOAD_SINCE` | Could not load an input's `since`. |
-| 7 | `ERR_INSUFFICIENT_OWNER_REFUND` | RECIPIENT path, typed cell: outputs locked to `owner_lock_hash_prefix` don't total the summed capacity of the typed inputs in this group (§5.1). |
+| 7 | `ERR_INSUFFICIENT_OWNER_REFUND` | RECIPIENT path, typed cell: the anchor output isn't locked to `owner_lock_hash_prefix`, or doesn't carry at least the summed capacity of the typed inputs in this group (§5.1). |
 | 8 | `ERR_LOAD_CELL` | Could not load a cell's capacity, type hash, or lock hash. |
 | 9 | `ERR_OVERFLOW` | A `u128` capacity sum overflowed (§5.1). |
+| 10 | `ERR_LOAD_GROUP` | Could not find this script's own group among the transaction's inputs (unreachable: a running script always has at least one input). |
 
 The recipient path checks for a recipient-locked input, then the `since` gate, then the refund gate, each with its own error, so an unauthorized attempt and an on-time-but-underfunded attempt are always distinguishable.
 
@@ -144,12 +146,12 @@ The recipient path checks for a recipient-locked input, then the `since` gate, t
 | Field | Value |
 |---|---|
 | Network | CKB Testnet (Pudge), genesis `0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606` |
-| `code_hash` | `0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb` (Type ID) |
+| `code_hash` | `0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99` (Type ID) |
 | `hash_type` | `type` |
-| Cell dep | `0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc` index `0`, `dep_type = code` |
-| Binary data hash | `0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7` |
+| Cell dep | `0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa` index `0`, `dep_type = code` |
+| Binary data hash | `0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2` |
 
-This is the input-presence-authorization binary (§1–§3 above), 40,824 bytes — much smaller than the signature-verifying v1 binary it replaces, which is kept as superseded in `docs/deployment.md`'s "previous deployments" section.
+This is the input-presence-authorization binary (§1–§3 above) with the positional refund-anchor fix for issue #1 (§5.1), 41,096 bytes. Prior deployments (the pre-fix input-presence binary, and the signature-verifying v1 binary) are kept as superseded in `docs/deployment.md`'s "previous deployments" section.
 
 Because the deployment uses Type ID, cells reference the script by its type hash, not its code. Whoever controls the code cell can replace the binary for every Tranfr cell. This is acceptable for a testnet proof of concept and must not carry over to mainnet as-is (`docs/security-model.md` §2.1).
 
@@ -157,6 +159,5 @@ Because the deployment uses Type ID, cells reference the script by its type hash
 
 - No multi-recipient or threshold recovery: `recipient_lock_hash_prefix` is a single value, not a list or Merkle root.
 - No restriction on signer types for owner or recipient (contrast v1 §3.1, non-goal removed): authorization is delegated to whatever lock each role's holder already uses, for better or worse (§1, §3).
-- No cross-lock-group refund invariant for the typed-cell rule (§5.1): a transaction with multiple recipient-path groups sharing the same owner is not protected against an output capacity being credited toward more than one group's obligation. Carried over unverified from the prior version; tracked in issue #1.
 - No on-chain distinction between "heartbeat" and "recipient change": both are owner-path spends producing a new cell. The distinction exists only in the SDK (`renewTranfr`).
 - The lock mostly ignores the type field, with the single exception of the recipient-path capacity refund for typed cells (§5.1); it does not inspect the token type, amount, or destination. The SDK preserves a cell's type script and data when spending it (splitting the capacity and tokens on a recipient claim), but only creates plain CKB cells (`docs/security-model.md` §5.2).

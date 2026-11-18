@@ -19,8 +19,9 @@ pub use main::{
 };
 #[cfg(feature = "library")]
 pub use main::{
-    ERR_ARGS_LEN, ERR_INSUFFICIENT_OWNER_REFUND, ERR_LOAD_CELL, ERR_LOAD_SCRIPT, ERR_LOAD_SINCE,
-    ERR_NO_AUTHORIZING_INPUT, ERR_OVERFLOW, ERR_RELATIVE_SINCE, ERR_SINCE_NOT_ELIGIBLE,
+    ERR_ARGS_LEN, ERR_INSUFFICIENT_OWNER_REFUND, ERR_LOAD_CELL, ERR_LOAD_GROUP, ERR_LOAD_SCRIPT,
+    ERR_LOAD_SINCE, ERR_NO_AUTHORIZING_INPUT, ERR_OVERFLOW, ERR_RELATIVE_SINCE,
+    ERR_SINCE_NOT_ELIGIBLE,
 };
 #[cfg(feature = "library")]
 pub use main::{epoch_number_with_fraction_cmp, recipient_path_eligible, since_value_satisfied};

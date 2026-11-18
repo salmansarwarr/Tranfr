@@ -527,7 +527,14 @@ fn recipient_mixed_inputs_refund_only_the_typed_part() {
 }
 
 #[test]
-fn recipient_multiple_typed_inputs_sum_before_comparing() {
+fn recipient_multiple_typed_inputs_sum_into_one_positional_output() {
+    // Two typed inputs (300 + 400 = 700) in the same group must be refunded
+    // in total by the single output positioned at this group's own first
+    // input index (here, output 0 — `build_tx` always places Tranfr inputs
+    // first). The refund can no longer be split across several owner-locked
+    // outputs scattered through the transaction (see
+    // `two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund`
+    // for why: a scan would let a second group reuse the same outputs).
     let mut context = Context::default();
     let owner = wallet_lock(&mut context, b"owner");
     let recipient = wallet_lock(&mut context, b"recipient");
@@ -536,8 +543,25 @@ fn recipient_multiple_typed_inputs_sum_before_comparing() {
     let mature = since(ABS_EPOCH, 200, 0, 1);
     let args = args_for(&owner_prefix, &recipient_prefix, deadline);
 
-    // Two typed inputs (300 + 400 = 700) must be refunded in total, and the
-    // refund may be split across several owner-locked outputs.
+    let tx = build_tx(
+        &mut context,
+        args.clone(),
+        &[
+            TranfrInput { since: mature, typed: true, capacity: 300 },
+            TranfrInput { since: mature, typed: true, capacity: 400 },
+        ],
+        &[recipient.clone()],
+        &[
+            plain_output(owner.clone(), 700),
+            TxOutput { lock: recipient.clone(), typed: true, capacity: 142, data: token(1) },
+            TxOutput { lock: recipient.clone(), typed: true, capacity: 142, data: token(2) },
+        ],
+    );
+    verify(&context, &tx).expect("summed refund in the single positional output should pass");
+
+    // Splitting the same total across two owner outputs no longer works: the
+    // group's refund is anchored to output 0 alone, so an owner-locked
+    // output at index 1 isn't even looked at.
     let tx = build_tx(
         &mut context,
         args.clone(),
@@ -553,9 +577,9 @@ fn recipient_multiple_typed_inputs_sum_before_comparing() {
             TxOutput { lock: recipient.clone(), typed: true, capacity: 142, data: token(2) },
         ],
     );
-    verify(&context, &tx).expect("summed refund across two typed inputs and two owner outputs should pass");
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
 
-    // One short of the summed 700 still fails.
+    // One short of the summed 700 at the anchor output still fails.
     let tx = build_tx(
         &mut context,
         args,
@@ -567,6 +591,127 @@ fn recipient_multiple_typed_inputs_sum_before_comparing() {
         &[plain_output(owner, 699), plain_output(recipient, 1)],
     );
     assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
+}
+
+// ── Cross-lock-group invariant (issue #1) ────────────────────────────────────
+
+#[test]
+fn two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund() {
+    // Two separate Tranfr cells (different args => different lock scripts =>
+    // two distinct script groups), sharing the same owner but with different
+    // recipient prefixes, each carrying a typed input. Before the positional
+    // fix, each group's refund check scanned every output transaction-wide
+    // for an owner-prefix match, so both groups could pass by pointing at
+    // the very same refund output — paying the owner once but releasing both
+    // cells' tokens. The positional fix anchors group A's refund to the
+    // output at *its own* first input's global index, and group B's to
+    // *its* own (a different index), so one output can never satisfy two
+    // groups at once.
+    let mut context = Context::default();
+    let owner = wallet_lock(&mut context, b"owner");
+    let recipient_a = wallet_lock(&mut context, b"recipient-a");
+    let recipient_b = wallet_lock(&mut context, b"recipient-b");
+    let owner_prefix = prefix_of(&owner);
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+
+    let args_a = args_for(&owner_prefix, &prefix_of(&recipient_a), deadline);
+    let args_b = args_for(&owner_prefix, &prefix_of(&recipient_b), deadline);
+
+    let lock_out_point_a = context.deploy_cell_by_name("tranfr-lock");
+    let lock_a = context.build_script(&lock_out_point_a, args_a).expect("script a");
+    let lock_out_point_b = context.deploy_cell_by_name("tranfr-lock");
+    let lock_b = context.build_script(&lock_out_point_b, args_b).expect("script b");
+    let always = context.deploy_cell(ALWAYS_SUCCESS.clone());
+    let type_script = context
+        .build_script(&always, Bytes::from_static(b"udt"))
+        .expect("type script");
+
+    let typed_cell = |ctx: &mut Context, lock: &Script, capacity: u64| {
+        let co = CellOutput::new_builder()
+            .capacity(capacity)
+            .lock(lock.clone())
+            .type_(Some(type_script.clone()).pack())
+            .build();
+        ctx.create_cell(co, Bytes::new())
+    };
+
+    // Global input order: [cell A (group A's own index), cell B (group B's
+    // own index), recipient-authorizing inputs for both groups].
+    let input_a = typed_cell(&mut context, &lock_a, 300);
+    let input_b = typed_cell(&mut context, &lock_b, 400);
+    let extra_a = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_a.clone()).build(),
+        Bytes::new(),
+    );
+    let extra_b = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_b.clone()).build(),
+        Bytes::new(),
+    );
+
+    let since_input = |out_point: ckb_testtool::ckb_types::packed::OutPoint, s: u64| {
+        CellInput::new_builder().previous_output(out_point).since(Pack::<Uint64>::pack(&s)).build()
+    };
+
+    // Attack attempt: a single owner-refund output (400, enough for group B
+    // alone) at output index 0 — group A's own anchor index. Group A's check
+    // (own index 0) sees 400 >= 300, passes. Group B's check (own index 1)
+    // looks at output 1, which has no owner refund at all, and must fail.
+    let builder = TransactionBuilder::default()
+        .input(since_input(input_a.clone(), mature))
+        .input(since_input(input_b.clone(), mature))
+        .input(CellInput::new_builder().previous_output(extra_a.clone()).build())
+        .input(CellInput::new_builder().previous_output(extra_b.clone()).build())
+        .output(CellOutput::new_builder().capacity(400u64).lock(owner.clone()).build())
+        .output_data(Bytes::new().pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_a.clone())
+                .type_(Some(type_script.clone()).pack())
+                .build(),
+        )
+        .output_data(token(1).pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_b.clone())
+                .type_(Some(type_script.clone()).pack())
+                .build(),
+        )
+        .output_data(token(2).pack());
+    let tx = context.complete_tx(builder.build());
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
+
+    // Fixed: each group's own anchor output refunds it in full (300 at
+    // output 0 for group A, 400 at output 1 for group B) — both pass.
+    let builder = TransactionBuilder::default()
+        .input(since_input(input_a, mature))
+        .input(since_input(input_b, mature))
+        .input(CellInput::new_builder().previous_output(extra_a).build())
+        .input(CellInput::new_builder().previous_output(extra_b).build())
+        .output(CellOutput::new_builder().capacity(300u64).lock(owner.clone()).build())
+        .output_data(Bytes::new().pack())
+        .output(CellOutput::new_builder().capacity(400u64).lock(owner).build())
+        .output_data(Bytes::new().pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_a)
+                .type_(Some(type_script.clone()).pack())
+                .build(),
+        )
+        .output_data(token(1).pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_b)
+                .type_(Some(type_script).pack())
+                .build(),
+        )
+        .output_data(token(2).pack());
+    let tx = context.complete_tx(builder.build());
+    verify(&context, &tx).expect("each group refunded at its own anchor output should pass");
 }
 
 #[test]

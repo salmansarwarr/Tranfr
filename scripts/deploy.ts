@@ -11,9 +11,9 @@ const EXPECTED_BINARY_PATH = "build/release/tranfr-lock";
 // binary. Superseded values (signature-based, typed-cell-refund binary):
 // size 109992, sha256 71e3aaa4cc0612bdc616b0ce2da5a2d7cc80a365458c2320db32ab5a0ab3dcc9,
 // data hash 0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59.
-const EXPECTED_SIZE = 40824;
-const EXPECTED_SHA256 = "4e92e66d95b7430c88d22879d7f65ed7ca45534f8a9698a03384f272dc8ed1ce";
-const EXPECTED_DATA_HASH = "0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7";
+const EXPECTED_SIZE = 41096;
+const EXPECTED_SHA256 = "3e3d91e0553412e6f33b2de0dab4767a166fc2f1e8522be7aeb3ea7762400bb7";
+const EXPECTED_DATA_HASH = "0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2";
 
 interface CliOptions {
   binaryPath: string;

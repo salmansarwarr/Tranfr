@@ -33,6 +33,7 @@ use ckb_std::error::SysError;
 use ckb_std::ckb_types::prelude::*;
 use ckb_std::high_level::{
     load_cell_capacity, load_cell_lock_hash, load_cell_type_hash, load_input_since, load_script,
+    load_script_hash,
 };
 
 #[cfg(not(any(feature = "library", test)))]
@@ -69,6 +70,9 @@ pub const ERR_INSUFFICIENT_OWNER_REFUND: i8 = 7;
 pub const ERR_LOAD_CELL: i8 = 8;
 /// A `u128` capacity sum overflowed.
 pub const ERR_OVERFLOW: i8 = 9;
+/// Failed to find this script's own group among the transaction's inputs
+/// (should be unreachable: a running script always has at least one input).
+pub const ERR_LOAD_GROUP: i8 = 10;
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
@@ -184,6 +188,30 @@ fn verify_recipient_since(args: &TranfrArgs) -> Result<(), i8> {
 
 // ── Recipient refund gate (typed cells) ─────────────────────────────────────
 
+/// The transaction-wide (`Source::Input`) index of this script group's own
+/// first input: the lowest index whose lock hash equals this script's own
+/// hash. Every input in a group is contiguous and shares one lock hash
+/// (that's what makes it a group), so this index is unique to this group —
+/// no other script group in the transaction can share it.
+fn own_group_first_input_index() -> Result<usize, i8> {
+    let own_lock_hash = load_script_hash().map_err(|_| ERR_LOAD_SCRIPT)?;
+    let mut i = 0usize;
+    loop {
+        match load_cell_lock_hash(i, Source::Input) {
+            Ok(lock_hash) => {
+                if lock_hash == own_lock_hash {
+                    return Ok(i);
+                }
+                i += 1;
+            }
+            // Unreachable: a running script group always has at least one
+            // input, so its own lock hash must turn up before this.
+            Err(SysError::IndexOutOfBound) => return Err(ERR_LOAD_GROUP),
+            Err(_) => return Err(ERR_LOAD_CELL),
+        }
+    }
+}
+
 /// RECIPIENT path refund rule (docs/spec.md §5). A plain CKB cell (no type
 /// script) is claimed in full, as before. But a *typed* cell — a UDT, say —
 /// holds CKB only so the token cell can exist; on the recipient's claim the
@@ -191,11 +219,20 @@ fn verify_recipient_since(args: &TranfrArgs) -> Result<(), i8> {
 /// owner.
 ///
 /// Concretely, in the recipient path only: sum the capacity of every input in
-/// this script group that carries a type script, and require the outputs
-/// whose lock hash starts with `owner_prefix` to total at least that sum. If
-/// no group input is typed, the rule is vacuous and the recipient takes
-/// everything. Sums are `u128` (via `checked_add`) so overflow is detected
-/// rather than silently wrapping.
+/// this script group that carries a type script (`u128` via `checked_add`,
+/// so overflow is detected rather than silently wrapping). If no group input
+/// is typed, the rule is vacuous and the recipient takes everything.
+/// Otherwise, the *single* output at this group's own first-input index
+/// (`own_group_first_input_index`) must be locked to the owner prefix with
+/// capacity at least that sum.
+///
+/// That output is anchored by position, not found by scanning every output
+/// for an owner-prefix match summed transaction-wide: a transaction-wide scan
+/// lets two recipient-path script groups that share an owner each pass by
+/// pointing at the very same refund output, since neither group's check sees
+/// the other group's obligation (issue #1). Anchoring to this group's own
+/// input index gives each group a refund output no other group can also
+/// claim, since every input index belongs to exactly one group.
 ///
 /// The lock still constrains authorization only: it does not check the token
 /// output itself (amount, type, or destination). Preserving the tokens into a
@@ -226,21 +263,15 @@ fn verify_recipient_refund(args: &TranfrArgs) -> Result<(), i8> {
         return Ok(());
     }
 
-    let mut owner_refund: u128 = 0;
-    let mut j = 0usize;
-    loop {
-        match load_cell_lock_hash(j, Source::Output) {
-            Ok(lock_hash) => {
-                if &lock_hash[0..LOCK_HASH_PREFIX_LEN] == &args.owner_prefix {
-                    let cap = load_cell_capacity(j, Source::Output).map_err(|_| ERR_LOAD_CELL)?;
-                    owner_refund = owner_refund.checked_add(cap as u128).ok_or(ERR_OVERFLOW)?;
-                }
-                j += 1;
-            }
-            Err(SysError::IndexOutOfBound) => break,
-            Err(_) => return Err(ERR_LOAD_CELL),
+    let refund_index = own_group_first_input_index()?;
+    let owner_refund = match load_cell_lock_hash(refund_index, Source::Output) {
+        Ok(lock_hash) if &lock_hash[0..LOCK_HASH_PREFIX_LEN] == &args.owner_prefix => {
+            load_cell_capacity(refund_index, Source::Output).map_err(|_| ERR_LOAD_CELL)? as u128
         }
-    }
+        Ok(_) => 0,
+        Err(SysError::IndexOutOfBound) => 0,
+        Err(_) => return Err(ERR_LOAD_CELL),
+    };
 
     if owner_refund >= typed_input_capacity {
         Ok(())

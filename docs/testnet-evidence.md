@@ -1,11 +1,90 @@
 # Testnet evidence: full lifecycle
 
-> **Current evidence: the v2 run below** (input-presence authorization). The
-> two runs after it are kept as a historical record of v1 (the
-> signature-verifying lock, superseded) and no longer describe the deployed
-> contract.
+> **Current evidence: the v2.1 run below** (input-presence authorization,
+> with the cross-lock-group refund fix for issue #1). The runs after it are
+> kept as a historical record (the pre-fix v2 deployment, then v1's
+> signature-verifying lock) and no longer describe the deployed contract.
 
-## v2 run: input-presence authorization (current)
+## v2.1 run: cross-lock-group refund fix, issue #1 (current)
+
+Run on CKB testnet (Pudge) on 2026-11-18/19 against the deployed v2.1 lock
+(`code_hash 0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99`,
+`hash_type = type`; see `docs/deployment.md`). This redeploys the same
+input-presence-authorization mechanism as the v2 run below, with one fix: the
+typed-cell recipient refund is now anchored to a position unique to each
+script group (its own first input's transaction-wide index) instead of
+summed by scanning every output for an owner-prefix match transaction-wide,
+closing the cross-lock-group double-count described in issue #1
+(`docs/security-model.md` §4.6). The cross-group invariant itself is
+exercised directly against the lock in `tests/src/tests.rs`'s
+`two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund`, since
+the SDK only ever builds single-group transactions; this testnet run instead
+re-verifies that ordinary single-group use (plain, UDT, and a non-`secp256k1`
+owner lock) still works unchanged against the fixed binary.
+
+Same keys as the v2 run below. Driven by `scripts/testnet-lifecycle.ts`
+(`start`/`finish`/`udt`/`multisig`). The `udt` and `multisig` phases were
+first run concurrently in the background; both hit a transient websocket
+disconnect / RBF fee conflict from sharing the funder key mid-flight and were
+resumed sequentially (the script is resumable: a step's tx hash is recorded
+before waiting on it, so a resume just skips completed steps).
+
+### Plain lifecycle (`start` + `finish`)
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Create A | [`0x7e93bf49…e994e9963c`](https://pudge.explorer.nervos.org/transaction/0x7e93bf495642983a20c961a8c9e4e20fbca65c01e68fd7fb93a858e994e9963c) | 23105040 | 14214+188/1800 | 200 CKB, deadline 14215+37/360 |
+| Create B | [`0xffaad45a…68821373e`](https://pudge.explorer.nervos.org/transaction/0xffaad45a8b9f45d9f576ce19d2984b311dbc43ec876e69b241fdaaf68821373e) | 23105044 | 14214+192/1800 | 200 CKB, deadline 14215+21/200 |
+| Create C | [`0x59932385…b7e0a5616`](https://pudge.explorer.nervos.org/transaction/0x59932385d1f59a08c610d5bdfdd8f7c8a95845577d8a36786c2ee37b7e0a5616) | 23105047 | 14214+195/1800 | 200 CKB, deadline 14215+8/75 |
+| Renew A (extend) | [`0x246543ea…3102cfb9a`](https://pudge.explorer.nervos.org/transaction/0x246543eab16b476848ac4b89a75759afea0c1fcd49a59e780495ad33102cfb9a) | 23105051 | 14214+199/1800 | deadline 14215+37/360 → 14215+49/450 |
+| Owner reclaim C (before deadline) | [`0x27bb43fa…938538fe65`](https://pudge.explorer.nervos.org/transaction/0x27bb43fa28583cf3ab71134284686c5213ec0f00816c0741ef5556938538fe65) | 23105057 | 14214+205/1800 | 200 CKB to owner; owner path unconditional |
+| Early claim A, via SDK | — | — | — | refused client-side: *"Recovery is not yet eligible: the embedded deadline has not passed"* |
+| Early claim A, SDK check bypassed, sent to node | — | — | — | rejected by the node: `Immature(Inputs[0]): the transaction is immature because of the since requirement` |
+| Recipient claim A (at/after deadline) | [`0xc7931e01…42717b4d9`](https://pudge.explorer.nervos.org/transaction/0xc7931e0193fa3c1ecf2a7590179250677f3d9d5e49f729a8ebcbfdf42717b4d9) | 23107555 | 14215+903/1800 | 200 CKB to recipient; `since 0x2001c20031003787`; authorized by a recipient-locked input |
+| Owner reclaim B (after deadline) | [`0xe4eead7b…7fa764672`](https://pudge.explorer.nervos.org/transaction/0xe4eead7b223d2fd3269a782f7495445009beb145799ed5b23153cd27fa764672) | 23107558 | 14215+906/1800 | 200 CKB to owner; owner can still reclaim after the deadline |
+
+A and B were confirmed no-longer-live immediately after being spent.
+
+### UDT (typed-cell) lifecycle (`udt`)
+
+This is the exact rule the issue #1 fix changed: the recipient's claim must
+refund the cell's whole capacity to the owner via the anchor output (output 0,
+matching the Tranfr cell's own input 0), not via any owner-locked output
+found by scanning.
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund recipient (for the token cell) | [`0xed93a78f…714c7959f`](https://pudge.explorer.nervos.org/transaction/0xed93a78f1f69b446eb678932925117129ef1b3250791982ad6c7bab714c7959f) | 23105063 | 14214+211/1800 | 300 CKB to recipient |
+| Create U (UDT Tranfr cell) | [`0x70619a6b…25189216`](https://pudge.explorer.nervos.org/transaction/0x70619a6b2dd961fd7ed28326ad0024bfcbd12176c2313da2bca6819b25189216) | 23105066 | 14214+214/1800 | 1,000,000 xUDT, deadline 14215+211/1800 |
+| Recipient claim U (after deadline) | [`0x56a85ab4…4e8df090ce`](https://pudge.explorer.nervos.org/transaction/0x56a85ab4a127fb6521371909d787076a3a9a28b5fc44df44a856aa4e8df090ce) | 23107564 | 14215+912/1800 | 200 CKB capacity refunded to owner at the anchor output; 1,000,000 xUDT to recipient; `since 0x20070800d3003787`; authorized by a recipient-locked input |
+
+U was confirmed no-longer-live immediately after being claimed.
+
+### Non-`secp256k1_blake160` owner lock (`multisig`)
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund the multisig lock | [`0xb37446c6…65aa290e`](https://pudge.explorer.nervos.org/transaction/0xb37446c6c59fa64a421f5a1c15b2ae5de34e3bf45b14025d809bff5365aa290e) | 23107569 | 14215+917/1800 | 150 CKB to the owner's 1-of-1 multisig address |
+| Create M (owner = 1-of-1 multisig) | [`0x4edb56d2…afc65b249b`](https://pudge.explorer.nervos.org/transaction/0x4edb56d22be80012086c2657827d1ef5af347abd54b29233925099afc65b249b) | 23107572 | 14215+920/1800 | 200 CKB, deadline 14216+917/1800, `Secp256k1Multisig (1-of-1)` |
+| Owner (multisig) reclaim M | [`0x339018d9…b72beb84cdf8`](https://pudge.explorer.nervos.org/transaction/0x339018d9ec616824c31e7e13dc123b7f5e5a1739cf1f4be96816b72beb84cdf8) | 23107575 | 14215+923/1800 | 200 CKB to owner; authorized by an input locked to the 1-of-1 multisig, not `secp256k1_blake160` |
+
+M was confirmed no-longer-live immediately after being reclaimed.
+
+**Takeaway:** every transaction above was accepted by consensus against the
+fixed binary, confirming the redeploy preserved every ordinary single-group
+behavior (plain, typed-cell refund, delegated non-secp256k1 authorization)
+while closing the cross-lock-group double-count. The cross-group scenario
+itself — two recipient-path groups sharing an owner, deliberately *not*
+buildable by this SDK — is covered on-chain by the Rust integration test
+(`tests/src/tests.rs`), not by a testnet transaction, since there is no SDK
+call that constructs the vulnerable shape to test against a live node.
+
+---
+
+## v2 run: input-presence authorization, pre-fix (superseded)
+
+> This run was made against the deployment that preceded the issue #1 fix
+> above and is kept only as a historical record.
 
 Run on CKB testnet (Pudge) on 2026-11-17/18 against the deployed v2 lock
 (`code_hash 0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb`,

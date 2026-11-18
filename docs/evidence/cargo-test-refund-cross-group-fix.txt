@@ -1,0 +1,76 @@
+
+running 11 tests
+test tests::epoch_cmp_by_epoch_number_alone ... ok
+test tests::epoch_cmp_same_epoch_different_denominators_unequal_ratio ... ok
+test tests::epoch_cmp_same_epoch_different_denominators_equal_ratio ... ok
+test tests::epoch_cmp_raw_port_does_not_normalize_zero_over_zero_by_itself ... ok
+test tests::recipient_path_accepts_valid_absolute_epoch_fraction_past_deadline ... ok
+test tests::recipient_path_rejects_degenerate_zero_length_early_claim ... ok
+test tests::recipient_path_rejects_relative_flag_even_if_numerically_far_enough ... ok
+test tests::recipient_path_rejects_wrong_metric_on_either_side ... ok
+test tests::since_value_satisfied_epoch_fraction_boundary_inclusive ... ok
+test tests::since_value_satisfied_non_fraction_metric_uses_plain_integer_compare ... ok
+test tests::since_value_satisfied_requires_matching_flags ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 26 tests
+test composition::vendored_binaries_match_the_deployed_cells ... ok
+test composition::owner_access_before_and_after_the_deadline ... ok
+test composition::swapped_roles_recipient_takes_the_ckb_after_the_deadline ... ok
+test tests::recipient_mixed_inputs_refund_only_the_typed_part ... ok
+test composition::owner_is_locked_out_for_six_epochs_after_each_create_or_renew ... ok
+test composition::recipient_claim_to_the_recipient_is_blocked_by_cheque_rule ... ok
+test composition::swapped_roles_owner_reclaim_is_blocked_by_cheque_rule ... ok
+test composition::recipient_allowed_at_and_after_the_deadline ... ok
+test tests::recipient_plain_claim_unaffected_by_refund_rule ... ok
+test composition::recipient_blocked_before_the_deadline ... ok
+test tests::recipient_typed_claim_with_no_refund_fails ... ok
+test tests::test_match_on_only_first_19_bytes_fails ... ok
+test tests::test_owner_locked_input_alone_does_not_require_recipient_gates ... ok
+test tests::test_owner_fails_without_owner_locked_input ... ok
+test tests::recipient_typed_claim_with_underpaid_refund_fails ... ok
+test tests::test_owner_succeeds_with_owner_locked_input_before_and_after_deadline ... ok
+test tests::recipient_typed_claim_with_exact_refund_passes ... ok
+test tests::test_prefix_differing_in_last_byte_fails ... ok
+test tests::recipient_multiple_typed_inputs_sum_into_one_positional_output ... ok
+test tests::test_recipient_fails_with_no_recipient_locked_input ... ok
+test tests::test_recipient_locked_input_alone_does_not_grant_owner_path ... ok
+test tests::test_recipient_fails_with_mixed_maturity_group ... ok
+test tests::test_recipient_fails_before_deadline_and_at_deadline_minus_one ... ok
+test tests::two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund ... ok
+test tests::test_recipient_passes_at_deadline_with_recipient_locked_input ... ok
+test tests::test_reject_invalid_args_length ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test tests::recipient_since_gate ... ok
+test tests::test_parse_tranfr_args_invalid_len ... ok
+test tests::test_cross_language_golden_vectors_args ... ok
+test tests::test_parse_tranfr_args_valid ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

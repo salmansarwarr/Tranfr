@@ -6,15 +6,16 @@ import { TranfrConfig } from "./types.js";
  * Reference: docs/deployment.md
  *
  * This is the input-presence-authorization binary (docs/spec.md v2,
- * 48-byte args, no witness). The prior signature-based deployment is kept
+ * 48-byte args, no witness) with the positional (per-group) refund-output
+ * fix for issue #1 (docs/security-model.md §5.2). Prior deployments are kept
  * as superseded in docs/deployment.md's "previous deployments" section.
  */
 export const TRANFR_TESTNET_CONFIG: TranfrConfig = {
-  codeHash: "0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb",
+  codeHash: "0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99",
   hashType: "type",
   cellDep: {
     outPoint: {
-      txHash: "0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc",
+      txHash: "0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa",
       index: 0,
     },
     depType: "code",

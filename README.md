@@ -97,11 +97,6 @@ limits: [`docs/security-model.md`](docs/security-model.md).
   unconditional, so a thief with the owner key has full control. Tranfr
   covers inactivity and key loss, not theft.
 - **Single recipient only.** No social or threshold recovery.
-- **The typed-cell refund check has a known cross-lock-group gap** (tracked
-  in issue #1): a transaction with multiple recipient-path Tranfr groups
-  sharing the same owner isn't protected against the same owner-locked
-  output being counted toward more than one group's refund obligation. Not
-  fixed in this revision — see `docs/security-model.md` §5.2.
 - **Epoch-based deadlines.** An epoch is roughly 4 hours and drifts with
   difficulty; 540 epochs measured at about 90 days. Wall-clock estimates are
   approximate.
@@ -122,10 +117,10 @@ signature-based v1 binary it replaces (kept as superseded in
 | Field | Value |
 |---|---|
 | Network | CKB Testnet (Pudge) |
-| `code_hash` | `0x6a9b9b42c5784f18f10ed0ba924ec9e83dcdbef19bcbd959bae926d6e85799fb` |
+| `code_hash` | `0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99` |
 | `hash_type` | `type` (Type ID) |
-| Cell dep | [`0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc`](https://pudge.explorer.nervos.org/transaction/0x516169c86bac14191f041c01d4fc1d956aa805aa565b58e095622741e07d9fbc) index `0`, `dep_type = code` |
-| Binary data hash | `0xaeded0bfb5503e0651bea0307e718fe94622182938fb1204ebaf7ea09c4c7fe7` |
+| Cell dep | [`0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa`](https://pudge.explorer.nervos.org/transaction/0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa) index `0`, `dep_type = code` |
+| Binary data hash | `0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2` |
 
 Build and deploy steps for reproducing these hashes are in
 [`docs/deployment.md`](docs/deployment.md). The build hash has so far been
@@ -277,10 +272,13 @@ deployed site is opened.
   other-metric `since`, and early inputs hidden in a multi-input group. For
   typed cells it checks the recipient-path capacity refund: a claim with no
   refund or an underpaid one fails, an exact refund passes, multiple typed
-  inputs and multiple owner outputs sum correctly, a plain claim is
-  unaffected, and a mixed typed/plain group only needs the typed part
-  refunded. All tests run under `ckb-testtool`; none involve a signature —
-  this lock verifies none.
+  inputs in one group sum into the single positional refund output, a plain
+  claim is unaffected, and a mixed typed/plain group only needs the typed
+  part refunded. It also checks the cross-lock-group invariant (issue #1):
+  two separate recipient-path groups sharing the same owner cannot both
+  count the same refund output — each group's refund is anchored to a
+  position only that group can claim. All tests run under `ckb-testtool`;
+  none involve a signature — this lock verifies none.
 - **Composition evaluation:** a `ckb-testtool` suite
   (`tests/src/composition.rs`) that runs the real deployed Time Lock and Cheque
   (RFC 0039) testnet binaries, vendored under `contracts/deployed/`. It confirms
@@ -330,8 +328,9 @@ deployed binary, and an external audit.
 | Done | Rewrite: input-presence authorization replaces signature verification (`docs/spec.md` v2) — removes the secp256k1/witness restriction, shrinks the binary |
 | Done | Redeploy the input-presence-authorization binary to testnet |
 | Done | Re-run the plain, UDT, and non-secp256k1-lock lifecycles on testnet against the new deployment ([evidence](docs/testnet-evidence.md)) |
+| Done | Fix the typed-cell refund rule's cross-lock-group gap (issue #1): anchor each group's refund to a position unique to that group instead of scanning outputs transaction-wide; redeployed and re-verified on testnet |
 | Next | Re-run the demo UI click-through against the new deployment; try the demo with a real wallet (JoyID, MetaMask) |
-| Before mainnet | Fix or test around the typed-cell refund rule's cross-lock-group gap (issue #1); immutable deployment (`data1`, or a locked Type ID cell); independent build reproduction; external audit |
+| Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell); independent build reproduction; external audit |
 | Future | Multi-recipient/threshold recovery |
 
 ## References
