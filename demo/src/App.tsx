@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ccc } from "@ckb-ccc/connector-react";
 import {
   ChainClock,
+  Identity,
   KeyIdentity,
   errorMessage,
   formatDuration,
+  identityFromSigner,
   identityOf,
   readChainClock,
 } from "./chain";
@@ -29,12 +31,26 @@ function useIdentity(privateKey: ccc.Hex | undefined): KeyIdentity | undefined {
   return identity;
 }
 
+/** Wallet-mode identity: derives from the host's own `ccc.Signer`, never a private key. */
+function useIdentityFromSigner(signer: ccc.Signer | undefined): Identity | undefined {
+  const [identity, setIdentity] = useState<Identity>();
+  useEffect(() => {
+    let cancelled = false;
+    setIdentity(undefined);
+    if (signer) identityFromSigner(signer).then((id) => !cancelled && setIdentity(id));
+    return () => {
+      cancelled = true;
+    };
+  }, [signer]);
+  return identity;
+}
+
 export function App() {
   // Wallet mode: the host wallet is already signed in, so the demo skips its
   // own key and connect steps and that account owns and funds the policy.
   const walletMode = useMemo(walletModeEnabled, []);
   const host = useMemo(() => (walletMode ? resolveHostAccount() : undefined), [walletMode]);
-  const hostIdentity = useIdentity(host?.privateKey);
+  const hostIdentity = useIdentityFromSigner(host?.signer);
 
   const [ownerKey, setOwnerKey] = useState<ccc.Hex | undefined>(() => loadStored("ownerKey", undefined));
   const [recipientKey, setRecipientKey] = useState<ccc.Hex | undefined>(() => loadStored("recipientKey", undefined));

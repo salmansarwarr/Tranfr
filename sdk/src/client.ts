@@ -12,15 +12,48 @@ import {
   NOMINAL_HOURS_PER_EPOCH,
   DEFAULT_DURATION_EPOCHS,
   DEFAULT_FEE_RATE,
+  MIN_TRANFR_CELL_CAPACITY,
 } from "./config.js";
 import { encodeArgs, decodeArgs, lockHashPrefix } from "./codec.js";
 import {
   packSince,
   recipientPathEligible,
   EPOCH_FRACTION_FLAG,
+  MAX_SINCE_EPOCH_NUMBER,
 } from "./since-cmp.js";
 
 const SINCE_EPOCH_VALUE_MASK = 0x00ff_ffff_ffff_ffffn;
+
+/**
+ * Rejects a duration (in epochs) that is zero, negative, non-integer, or so
+ * large that adding it to the current tip epoch couldn't possibly fit the
+ * 24-bit epoch field `packSince` packs into — failing here, with the
+ * parameter name in the message, is far more useful to a caller than
+ * `packSince` throwing deep inside `createTranfr`/`renewTranfr`.
+ */
+function validateDurationEpochs(epochs: bigint, label: string): void {
+  if (typeof epochs !== "bigint" || !Number.isInteger(Number(epochs)) || epochs <= 0n) {
+    throw new Error(`${label} must be a positive whole number of epochs, got ${epochs}`);
+  }
+  if (epochs > MAX_SINCE_EPOCH_NUMBER) {
+    throw new Error(`${label} (${epochs}) is too large to fit the 24-bit since epoch field (max ${MAX_SINCE_EPOCH_NUMBER})`);
+  }
+}
+
+/**
+ * Rejects a computed deadline epoch that doesn't fit the 24-bit epoch field
+ * `packSince` packs into. Unlike `validateDurationEpochs`, this catches the
+ * case where the duration itself was in range but the *current tip epoch
+ * plus* that duration isn't (`packSince` would otherwise throw this same
+ * error, just without the deadline-specific wording).
+ */
+function validateDeadlineEpoch(epoch: ccc.Epoch, label: string): void {
+  if (BigInt(epoch.integer) > MAX_SINCE_EPOCH_NUMBER) {
+    throw new Error(
+      `${label} (epoch ${epoch.integer}) is too large to fit the 24-bit since epoch field (max ${MAX_SINCE_EPOCH_NUMBER})`,
+    );
+  }
+}
 
 /**
  * Authorization is delegated (docs/security-model.md): the lock verifies no
@@ -114,6 +147,11 @@ export class TranfrClient {
       throw new Error(`No live Tranfr cell at ${outPoint.txHash}:${outPoint.index} (not found or already spent)`);
     }
 
+    const lock = cell.cellOutput.lock;
+    if (lock.codeHash !== this.config.codeHash || lock.hashType !== this.config.hashType) {
+      throw new Error("not a Tranfr cell");
+    }
+
     const args = decodeArgs(cell.cellOutput.lock.args);
     const tipEpoch = await this.getTipEpoch();
     const currentEpochSince = this.epochToSince(tipEpoch);
@@ -149,12 +187,22 @@ export class TranfrClient {
    * this function never hand-rolls that funding/signing flow.
    */
   public async createTranfr(params: CreateTranfrParams): Promise<ccc.Transaction> {
+    const capacity = ccc.numFrom(params.capacity);
+    if (capacity < MIN_TRANFR_CELL_CAPACITY) {
+      throw new Error(
+        `capacity (${capacity} shannons) is below the Tranfr cell's minimum occupied capacity of ` +
+          `${MIN_TRANFR_CELL_CAPACITY} shannons (89 CKB, for 48-byte lock args)`,
+      );
+    }
+
     await warnIfUnsafeLock(this.client, params.ownerLock, "owner");
     await warnIfUnsafeLock(this.client, params.recipientLock, "recipient");
     const durationEpochs = params.durationEpochs ?? DEFAULT_DURATION_EPOCHS;
+    validateDurationEpochs(durationEpochs, "durationEpochs");
 
     const tipEpoch = await this.getTipEpoch();
     const deadlineEpoch = tipEpoch.add({ integer: durationEpochs, numerator: 0n, denominator: 1n });
+    validateDeadlineEpoch(deadlineEpoch, "createTranfr deadline");
     const deadlineSince = packSince(
       EPOCH_FRACTION_FLAG,
       BigInt(deadlineEpoch.integer),
@@ -244,11 +292,19 @@ export class TranfrClient {
     const hasValidDeadline = currentArgs.deadlineSince >> 56n === EPOCH_FRACTION_FLAG;
     const currentDeadline = ccc.Epoch.fromNum(currentArgs.deadlineSince & SINCE_EPOCH_VALUE_MASK).normalizeBase();
 
+    if (newDurationEpochs !== undefined) validateDurationEpochs(newDurationEpochs, "newDurationEpochs");
+
+    // The 90-day (DEFAULT_DURATION_EPOCHS) minimum applies only when the
+    // caller leaves the duration to be computed from the cell's own period
+    // (defaultRenewalEpochs clamps it there); an explicit newDurationEpochs
+    // is the caller's deliberate choice and is only checked for being a
+    // valid positive, in-range duration above.
     const durationEpochs =
       newDurationEpochs ?? (hasValidDeadline ? await this.defaultRenewalEpochs(cell, currentDeadline) : DEFAULT_DURATION_EPOCHS);
 
     const tipEpoch = await this.getTipEpoch();
     const deadlineEpoch = tipEpoch.add({ integer: durationEpochs, numerator: 0n, denominator: 1n });
+    validateDeadlineEpoch(deadlineEpoch, "renewTranfr deadline");
     if (hasValidDeadline && deadlineEpoch.lt(currentDeadline) && !allowEarlierDeadline) {
       throw new Error(
         `Renewing for ${durationEpochs} epochs would move the deadline earlier ` +

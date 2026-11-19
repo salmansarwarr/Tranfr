@@ -20,7 +20,7 @@ Open items the plan surfaces rather than guesses past:
 
 ## Repository state
 
-Currently just `README.md` (a prior design doc for a different, more complex custom-script approach) — no contracts, SDK, or demo code exists yet. This plan starts from a clean slate and will rewrite the README's mechanism section (step 21) to match what's actually being built.
+The contracts, SDK, and demo described below now exist in this repository; see `docs/spec.md`, `docs/security-model.md`, and `docs/deployment.md` for their current state.
 
 ## 21-Step Plan
 

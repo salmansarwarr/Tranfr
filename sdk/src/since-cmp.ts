@@ -126,15 +126,28 @@ export function recipientPathEligible(inputSince: bigint, deadlineSince: bigint)
   return sinceValueSatisfied(normalizedInput, normalizedDeadline);
 }
 
-/** Test-only helper: packs (flags, epoch, index, length) into a since-shaped bigint. */
+/**
+ * Packs (flags, epoch, index, length) into a since-shaped bigint. Rejects any
+ * field that doesn't fit its bit width instead of masking it away: a caller
+ * (e.g. `TranfrClient.createTranfr`/`renewTranfr`) that computed an
+ * out-of-range epoch number must find out, not have it silently wrap into an
+ * unrelated, much-earlier deadline.
+ */
 export function packSince(flags: bigint, epoch: bigint, index: bigint, length: bigint): bigint {
-  return (
-    (flags << SINCE_VALUE_BITS) |
-    ((length & LENGTH_MASK) << LENGTH_OFFSET) |
-    ((index & INDEX_MASK) << INDEX_OFFSET) |
-    ((epoch & NUMBER_MASK) << NUMBER_OFFSET)
-  );
+  if (epoch < 0n || epoch > NUMBER_MASK) {
+    throw new RangeError(`epoch ${epoch} does not fit the 24-bit since epoch field (0..${NUMBER_MASK})`);
+  }
+  if (index < 0n || index > INDEX_MASK) {
+    throw new RangeError(`index ${index} does not fit the 16-bit since index field (0..${INDEX_MASK})`);
+  }
+  if (length < 0n || length > LENGTH_MASK) {
+    throw new RangeError(`length ${length} does not fit the 16-bit since length field (0..${LENGTH_MASK})`);
+  }
+  return (flags << SINCE_VALUE_BITS) | (length << LENGTH_OFFSET) | (index << INDEX_OFFSET) | (epoch << NUMBER_OFFSET);
 }
+
+/** The maximum epoch number representable in a packed `since` value's 24-bit epoch field. */
+export const MAX_SINCE_EPOCH_NUMBER = NUMBER_MASK;
 
 export const EPOCH_FRACTION_FLAG = SINCE_EPOCH_FRACTION_FLAG;
 export const RELATIVE_EPOCH_FRACTION_FLAG = 0xa0n; // relative bit set, epoch metric

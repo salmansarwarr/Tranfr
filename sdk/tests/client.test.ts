@@ -163,6 +163,34 @@ test("getTranfrStatus throws when the cell is not live (missing or already spent
   );
 });
 
+test("getTranfrStatus rejects a live cell whose lock isn't the configured Tranfr deployment", async () => {
+  const notTranfr = ccc.Cell.from({
+    outPoint: { txHash: `0x${"ab".repeat(32)}`, index: 0 },
+    cellOutput: {
+      capacity: 100_00000000n,
+      // Same length as a real Tranfr args (48 bytes) so a missing check would
+      // happily decode this as if it were one; only codeHash differs.
+      lock: { codeHash: `0x${"11".repeat(32)}`, hashType: "type", args: `0x${"00".repeat(48)}` },
+    },
+    outputData: "0x",
+  });
+  const client = new TranfrClient({ client: testClient([0n, 0n, 1n], [notTranfr]) });
+  await assert.rejects(() => client.getTranfrStatus(notTranfr.outPoint), /not a Tranfr cell/);
+});
+
+test("getTranfrStatus rejects a live cell with the right codeHash but wrong hashType", async () => {
+  const wrongHashType = ccc.Cell.from({
+    outPoint: { txHash: `0x${"ac".repeat(32)}`, index: 0 },
+    cellOutput: {
+      capacity: 100_00000000n,
+      lock: { codeHash: TRANFR_TESTNET_CONFIG.codeHash, hashType: "data1", args: `0x${"00".repeat(48)}` },
+    },
+    outputData: "0x",
+  });
+  const client = new TranfrClient({ client: testClient([0n, 0n, 1n], [wrongHashType]) });
+  await assert.rejects(() => client.getTranfrStatus(wrongHashType.outPoint), /not a Tranfr cell/);
+});
+
 test("createTranfr builds an output encoding currentEpoch + durationEpochs as the deadline", async () => {
   const rpcClient = testClient([100n, 0n, 1n]);
   const client = new TranfrClient({ client: rpcClient });
@@ -187,6 +215,47 @@ test("createTranfr builds an output encoding currentEpoch + durationEpochs as th
 
   assert.equal(tx.cellDeps.length, 1);
   assert.equal(tx.cellDeps[0].outPoint.txHash, TRANFR_TESTNET_CONFIG.cellDep.outPoint.txHash);
+});
+
+test("createTranfr rejects a capacity below the Tranfr cell's minimum", async () => {
+  const rpcClient = testClient([100n, 0n, 1n]);
+  const client = new TranfrClient({ client: rpcClient });
+  const ownerLock = await secp256k1LockOf(OWNER_PRIVATE_KEY, rpcClient);
+  const recipientLock = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, rpcClient);
+
+  await assert.rejects(
+    () => client.createTranfr({ ownerLock, recipientLock, capacity: 88_00000000n }),
+    /minimum occupied capacity/,
+  );
+  // One shannon under the 89 CKB minimum also fails; exactly at it succeeds.
+  await assert.rejects(
+    () => client.createTranfr({ ownerLock, recipientLock, capacity: 89n * 100_000_000n - 1n }),
+    /minimum occupied capacity/,
+  );
+  await client.createTranfr({ ownerLock, recipientLock, capacity: 89n * 100_000_000n });
+});
+
+test("createTranfr rejects a zero, negative, or too-large durationEpochs", async () => {
+  const rpcClient = testClient([100n, 0n, 1n]);
+  const client = new TranfrClient({ client: rpcClient });
+  const ownerLock = await secp256k1LockOf(OWNER_PRIVATE_KEY, rpcClient);
+  const recipientLock = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, rpcClient);
+  const capacity = 300_00000000n;
+
+  await assert.rejects(
+    () => client.createTranfr({ ownerLock, recipientLock, capacity, durationEpochs: 0n }),
+    /durationEpochs/,
+  );
+  await assert.rejects(
+    () => client.createTranfr({ ownerLock, recipientLock, capacity, durationEpochs: -1n }),
+    /durationEpochs/,
+  );
+  // Fits the 24-bit epoch field on its own, but the tip epoch (100) pushes
+  // the resulting deadline past it.
+  await assert.rejects(
+    () => client.createTranfr({ ownerLock, recipientLock, capacity, durationEpochs: 0xffffffn }),
+    /too large/,
+  );
 });
 
 test("createTranfr accepts a non-secp256k1 lock for either role (authorization is delegated)", async () => {
@@ -548,6 +617,16 @@ test("renewTranfr refuses an explicit duration that would move the deadline earl
 
   const deadline = await renewedDeadline(cell, { newDurationEpochs: 540n, allowEarlierDeadline: true });
   assert.equal(deadline, packSince(EPOCH_FRACTION_FLAG, 300n + 540n, 0n, 1n));
+});
+
+test("renewTranfr rejects a zero, negative, or too-large explicit newDurationEpochs", async () => {
+  const cell = { deadline: 1180n, tip: 300n, createdAt: 100n };
+  await assert.rejects(() => renewedDeadline(cell, { newDurationEpochs: 0n }), /newDurationEpochs/);
+  await assert.rejects(() => renewedDeadline(cell, { newDurationEpochs: -1n }), /newDurationEpochs/);
+  await assert.rejects(
+    () => renewedDeadline(cell, { newDurationEpochs: 0xffffffn, allowEarlierDeadline: true }),
+    /too large/,
+  );
 });
 
 test("renewTranfr without a duration fails clearly if the cell's creation block can't be found", async () => {

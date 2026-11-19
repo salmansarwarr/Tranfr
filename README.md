@@ -70,7 +70,7 @@ so an owner transaction signed before the deadline but broadcast after it
 couldn't be reliably rejected. Closing that gap needed a multi-step
 `BEGIN_OWNER_OP` / `PENDING_OWNER_OP` state machine with header dependencies.
 
-v1 removes the requirement instead. The owner can always act, so there's no
+This design removes the requirement instead. The owner can always act, so there's no
 "before the deadline" condition to race against. The recipient path needs
 only a lower bound, which `since` enforces against the real chain at
 inclusion time. The trade-off is deliberate: after the deadline, owner and
@@ -184,8 +184,11 @@ Demo:
 cd demo && npm install && npm run dev
 ```
 
-The demo stores the owner and recipient test keys unencrypted in the
-browser, so use testnet keys only.
+The demo stores keys unencrypted in the browser's local storage: the
+standalone owner/recipient keys, and (in wallet mode, only when no real host
+is injected) a generated stand-in account. These are testnet-only, throwaway
+keys — never import or generate one that holds real funds, on testnet or
+otherwise.
 
 It has two screens, following the `create-tranfr-policy` design prototype: a
 **Create recovery policy** form (owner and recipient keys, funding wallet,

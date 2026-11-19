@@ -8,6 +8,32 @@ on:
 # Vercel builds the demo on every push; this checks the same build, plus the
 # tests, so a broken commit is caught before the deploy is looked at.
 jobs:
+  contract:
+    name: Contract build and Rust tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: riscv64imac-unknown-none-elf
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      # Builds the tranfr-lock release binary the Rust tests load via
+      # ckb-testtool (deploy_cell_by_name). Calls the contract's own
+      # Makefile target directly, not `make build CONTRACT=tranfr-lock`:
+      # the top-level Makefile's single-contract path always also tries
+      # `cargo build -p tranfr-lock-sim`, which fails because no
+      # native-simulators/tranfr-lock-sim crate exists in this repo.
+      - run: mkdir -p build/release && make -e -C contracts/tranfr-lock build
+        env:
+          BUILD_DIR: build/release
+      - run: cargo test --workspace
+
   sdk:
     name: SDK tests
     runs-on: ubuntu-latest

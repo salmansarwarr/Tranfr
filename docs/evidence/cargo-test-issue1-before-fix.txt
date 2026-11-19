@@ -1,0 +1,32 @@
+# Proof that issue #1 is a real, exploitable bug (recorded 2026-11-19)
+#
+# Commit under test: 38d0c60 (changes acc to new spec) -- the commit
+# immediately BEFORE 18a4b90 (security Issue #1 fix).
+#
+# Test added (not present at this commit; copied in for this run only,
+# from a checkout at 38d0c60, then discarded -- see
+# two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund in
+# the current tests/src/tests.rs for the fixed-behavior version):
+# issue_1_proof_two_recipient_groups_sharing_an_owner_double_count_a_refund
+#
+# It builds two separate Tranfr script groups (different args, same
+# owner, different recipients), each with a typed input needing a
+# refund (300 and 400 respectively), and a SINGLE 400-capacity
+# owner-locked output -- not one output per group. At this commit the
+# refund check sums owner-locked outputs transaction-wide, so both
+# groups count the same 400-capacity output toward their own
+# obligation and the transaction verifies (asserted via .expect(), so
+# a failure here would panic the test, not pass it).
+#
+# Command: cargo test -p tests issue_1_proof_two_recipient_groups_sharing_an_owner_double_count_a_refund -- --nocapture
+# Result: PASSED -- i.e. the double-count attack transaction verified (Ok),
+# confirming the bug is real and exploitable, not just a theoretical reading.
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/deps/tests-58fca7da7749d865)
+
+running 1 test
+test tests::issue_1_proof_two_recipient_groups_sharing_an_owner_double_count_a_refund ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.02s
+

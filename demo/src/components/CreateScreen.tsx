@@ -1,8 +1,8 @@
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { ccc } from "@ckb-ccc/connector-react";
 import { DEFAULT_DURATION_EPOCHS } from "../../../sdk/src/index.js";
 import {
-  KeyIdentity,
+  Identity,
   client,
   errorMessage,
   formatCkb,
@@ -21,15 +21,15 @@ const MIN_CAPACITY_CKB = 120;
 interface CreateScreenProps {
   ownerKey?: ccc.Hex;
   recipientKey?: ccc.Hex;
-  owner?: KeyIdentity;
-  recipient?: KeyIdentity;
+  owner?: Identity;
+  recipient?: Identity;
   onOwnerKey: (key: ccc.Hex | undefined) => void;
   onRecipientKey: (key: ccc.Hex | undefined) => void;
   cells: TrackedCell[];
   /** Embedded in a wallet: the user is already signed in (see host.ts). */
   walletMode: boolean;
   host?: HostAccount;
-  hostIdentity?: KeyIdentity;
+  hostIdentity?: Identity;
   live: boolean;
   chainLine: ReactNode;
   onTrack: (cell: TrackedCell) => void;
@@ -62,13 +62,9 @@ export function CreateScreen(props: CreateScreenProps) {
   const [loadTxHash, setLoadTxHash] = useState("");
   const [loadIndex, setLoadIndex] = useState("0");
 
-  // In wallet mode the signed-in account pays for the cell; standalone, a CCC
-  // connector does.
-  const hostSigner = useMemo(
-    () => (host ? new ccc.SignerCkbPrivateKey(client, host.privateKey) : undefined),
-    [host?.privateKey],
-  );
-  const signer = walletMode ? hostSigner : connector;
+  // In wallet mode the signed-in account pays for the cell, through its own
+  // signer (never a private key this app holds); standalone, a CCC connector does.
+  const signer = walletMode ? host?.signer : connector;
 
   useEffect(() => {
     if (copyState !== "copied") return;
@@ -195,15 +191,17 @@ export function CreateScreen(props: CreateScreenProps) {
           {walletMode ? (
             host?.simulated && (
               <p className="notice">
-                No wallet host detected, so the demo generated the signed-in account below and keeps its key in this
-                browser. Fund it from the testnet faucet before deploying. A real host sets{" "}
-                <span className="mono">window.__TRANFR_HOST__</span>.
+                No wallet host detected, so the demo generated a <strong>testnet-only, throwaway</strong> signed-in
+                account below and keeps its key unencrypted in this browser&rsquo;s local storage. Fund it from the
+                testnet faucet before deploying, and never fund it with anything you'd mind losing. A real host sets{" "}
+                <span className="mono">window.__TRANFR_HOST__</span> to its own signer instead.
               </p>
             )
           ) : (
             <p className="notice">
-              Testnet only. Owner and recipient keys are generated and stored unencrypted in this browser&rsquo;s
-              local storage. Never use a key that holds real funds.
+              <strong>Testnet only.</strong> Owner and recipient keys are generated and stored unencrypted in this
+              browser&rsquo;s local storage. These are throwaway keys for trying the demo — never import or use one
+              that holds real funds.
             </p>
           )}
 

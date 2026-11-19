@@ -20,13 +20,24 @@ export function normalizePrivateKey(input: string): ccc.Hex | undefined {
   return /^0x[0-9a-fA-F]{64}$/.test(hex) ? (hex.toLowerCase() as ccc.Hex) : undefined;
 }
 
-export interface KeyIdentity {
-  privateKey: ccc.Hex;
-  signer: ccc.SignerCkbPrivateKey;
+/**
+ * An account the demo can sign transactions with — either a `ccc.Signer` the
+ * host injected (wallet mode, no private key ever touches this app) or one
+ * this demo built itself from a test key (standalone mode / scripted testnet
+ * runs). Everything downstream of identity resolution (CreateScreen,
+ * PolicyDashboard, KeyCard) reads only this shape, never a raw key.
+ */
+export interface Identity {
+  signer: ccc.Signer;
   script: ccc.Script;
   lockHash: ccc.Hex;
   lockHashPrefix: ccc.Hex;
   address: string;
+}
+
+/** An `Identity` backed by a private key this demo itself holds (standalone mode / scripted testnet runs only). */
+export interface KeyIdentity extends Identity {
+  privateKey: ccc.Hex;
 }
 
 /**
@@ -34,12 +45,33 @@ export interface KeyIdentity {
  * by presenting an input locked to this key's own default secp256k1_blake160
  * lock, not by a signature the Tranfr lock itself verifies. That lock is
  * still this key's identity for the dashboard's purposes.
+ *
+ * Only for the standalone demo's own generated/imported keys and the
+ * scripted testnet runs — wallet mode never calls this (`identityFromSigner`
+ * instead), so a real host's private key is never read by this app.
  */
 export async function identityOf(privateKey: ccc.Hex): Promise<KeyIdentity> {
   const signer = new ccc.SignerCkbPrivateKey(client, privateKey);
   const address = await signer.getAddressObjSecp256k1();
   return {
     privateKey,
+    signer,
+    script: address.script,
+    lockHash: address.script.hash(),
+    lockHashPrefix: lockHashPrefix(address.script),
+    address: address.toString(),
+  };
+}
+
+/**
+ * Derives an `Identity` from an arbitrary `ccc.Signer` — the wallet-mode
+ * path. The signer may be backed by a browser extension, hardware wallet, or
+ * anything else CCC supports; this never asks it for a private key, only for
+ * its own recommended address.
+ */
+export async function identityFromSigner(signer: ccc.Signer): Promise<Identity> {
+  const address = await signer.getRecommendedAddressObj();
+  return {
     signer,
     script: address.script,
     lockHash: address.script.hash(),

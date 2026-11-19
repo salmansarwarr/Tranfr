@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { ccc } from "@ckb-ccc/connector-react";
-import { KeyIdentity, generatePrivateKey, normalizePrivateKey, shortHex } from "../chain";
+import { Identity, generatePrivateKey, normalizePrivateKey, shortHex } from "../chain";
 
 interface KeyCardProps {
   title: string;
   description: string;
   privateKey?: ccc.Hex;
-  identity?: KeyIdentity;
+  identity?: Identity;
   onChange: (privateKey: ccc.Hex | undefined) => void;
 }
 

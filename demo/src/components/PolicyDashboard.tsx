@@ -3,7 +3,7 @@ import { ccc } from "@ckb-ccc/connector-react";
 import { DEFAULT_DURATION_EPOCHS, TranfrStatus } from "../../../sdk/src/index.js";
 import {
   ChainClock,
-  KeyIdentity,
+  Identity,
   client,
   epochToNumber,
   errorMessage,
@@ -23,8 +23,8 @@ import { BrandLockup } from "./BrandLockup";
 interface PolicyDashboardProps {
   cell: TrackedCell;
   cells: TrackedCell[];
-  owner?: KeyIdentity;
-  recipient?: KeyIdentity;
+  owner?: Identity;
+  recipient?: Identity;
   clock?: ChainClock;
   now: number;
   refreshToken: number;

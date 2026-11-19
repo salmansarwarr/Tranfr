@@ -735,3 +735,289 @@ fn recipient_plain_claim_unaffected_by_refund_rule() {
     );
     verify(&context, &tx).expect("plain claim should pass with no owner refund");
 }
+
+// ── Cross-group refund anchoring: additional coverage (issue #1) ──────────────
+
+#[test]
+fn recipient_typed_claim_anchor_output_belongs_to_someone_else_fails() {
+    // The anchor output (output 0, this group's own first input index) exists
+    // and has plenty of capacity, but is locked to a third party, not the
+    // owner prefix: `load_cell_lock_hash` succeeds but the prefix compare
+    // fails, taking the `Ok(_) => 0` branch of `verify_recipient_refund`.
+    let mut context = Context::default();
+    let owner = wallet_lock(&mut context, b"owner");
+    let recipient = wallet_lock(&mut context, b"recipient");
+    let stranger = wallet_lock(&mut context, b"stranger");
+    let (owner_prefix, recipient_prefix) = (prefix_of(&owner), prefix_of(&recipient));
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+    let args = args_for(&owner_prefix, &recipient_prefix, deadline);
+
+    let tx = build_tx(
+        &mut context,
+        args,
+        &[TranfrInput { since: mature, typed: true, capacity: 300 }],
+        &[recipient.clone()],
+        &[
+            plain_output(stranger, 10_000),
+            TxOutput { lock: recipient, typed: true, capacity: 142, data: token(1) },
+        ],
+    );
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
+}
+
+#[test]
+fn recipient_typed_claim_anchor_index_past_last_output_fails() {
+    // Two script groups: group A spends via the owner path (no refund gate
+    // at all) and occupies global input index 0, so group B's own first
+    // input lands at global index 1. The transaction has only one output
+    // (index 0), so group B's anchor lookup (`load_cell_lock_hash(1,
+    // Source::Output)`) hits `SysError::IndexOutOfBound`, taking the
+    // `Err(SysError::IndexOutOfBound) => 0` branch -- distinct from the
+    // "wrong lock" and "underpaid" branches covered elsewhere.
+    let mut context = Context::default();
+    let owner_a = wallet_lock(&mut context, b"owner-a");
+    let owner_b = wallet_lock(&mut context, b"owner-b");
+    let recipient_b = wallet_lock(&mut context, b"recipient-b");
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+
+    let args_a = args_for(&prefix_of(&owner_a), &prefix_of(&wallet_lock(&mut context, b"recipient-a")), deadline);
+    let args_b = args_for(&prefix_of(&owner_b), &prefix_of(&recipient_b), deadline);
+
+    let lock_out_point_a = context.deploy_cell_by_name("tranfr-lock");
+    let lock_a = context.build_script(&lock_out_point_a, args_a).expect("script a");
+    let lock_out_point_b = context.deploy_cell_by_name("tranfr-lock");
+    let lock_b = context.build_script(&lock_out_point_b, args_b).expect("script b");
+    let always = context.deploy_cell(ALWAYS_SUCCESS.clone());
+    let type_script = context
+        .build_script(&always, Bytes::from_static(b"udt"))
+        .expect("type script");
+
+    let typed_cell = |ctx: &mut Context, lock: &Script, capacity: u64| {
+        let co = CellOutput::new_builder()
+            .capacity(capacity)
+            .lock(lock.clone())
+            .type_(Some(type_script.clone()).pack())
+            .build();
+        ctx.create_cell(co, Bytes::new())
+    };
+
+    let input_a = typed_cell(&mut context, &lock_a, 500); // owner path: no refund needed
+    let input_b = typed_cell(&mut context, &lock_b, 300); // recipient path: needs a refund
+    let extra_a = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(owner_a.clone()).build(),
+        Bytes::new(),
+    );
+    let extra_b = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_b.clone()).build(),
+        Bytes::new(),
+    );
+    let since_input = |out_point: ckb_testtool::ckb_types::packed::OutPoint, s: u64| {
+        CellInput::new_builder().previous_output(out_point).since(Pack::<Uint64>::pack(&s)).build()
+    };
+
+    let builder = TransactionBuilder::default()
+        .input(since_input(input_a, mature)) // group A, global index 0
+        .input(since_input(input_b, mature)) // group B, global index 1
+        .input(CellInput::new_builder().previous_output(extra_a).build())
+        .input(CellInput::new_builder().previous_output(extra_b).build())
+        // Only one output: group A (owner path) needs none, and this is NOT
+        // an owner_b-locked refund for group B.
+        .output(CellOutput::new_builder().capacity(500u64).lock(owner_a).build())
+        .output_data(Bytes::new().pack());
+    let tx = context.complete_tx(builder.build());
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
+}
+
+#[test]
+fn two_recipient_groups_with_different_owners_refund_independently() {
+    // Two script groups with DIFFERENT owners (not just different
+    // recipients, as in the shared-owner double-count test). Each group's
+    // anchor output must be locked to its OWN owner prefix; one group's
+    // refund can never be satisfied by an output locked to the other
+    // group's owner.
+    let mut context = Context::default();
+    let owner_a = wallet_lock(&mut context, b"owner-a");
+    let owner_b = wallet_lock(&mut context, b"owner-b");
+    let recipient_a = wallet_lock(&mut context, b"recipient-a");
+    let recipient_b = wallet_lock(&mut context, b"recipient-b");
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+
+    let args_a = args_for(&prefix_of(&owner_a), &prefix_of(&recipient_a), deadline);
+    let args_b = args_for(&prefix_of(&owner_b), &prefix_of(&recipient_b), deadline);
+
+    let lock_out_point_a = context.deploy_cell_by_name("tranfr-lock");
+    let lock_a = context.build_script(&lock_out_point_a, args_a).expect("script a");
+    let lock_out_point_b = context.deploy_cell_by_name("tranfr-lock");
+    let lock_b = context.build_script(&lock_out_point_b, args_b).expect("script b");
+    let always = context.deploy_cell(ALWAYS_SUCCESS.clone());
+    let type_script = context
+        .build_script(&always, Bytes::from_static(b"udt"))
+        .expect("type script");
+
+    let typed_cell = |ctx: &mut Context, lock: &Script, capacity: u64| {
+        let co = CellOutput::new_builder()
+            .capacity(capacity)
+            .lock(lock.clone())
+            .type_(Some(type_script.clone()).pack())
+            .build();
+        ctx.create_cell(co, Bytes::new())
+    };
+
+    let input_a = typed_cell(&mut context, &lock_a, 300);
+    let input_b = typed_cell(&mut context, &lock_b, 400);
+    let extra_a = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_a.clone()).build(),
+        Bytes::new(),
+    );
+    let extra_b = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_b.clone()).build(),
+        Bytes::new(),
+    );
+    let since_input = |out_point: ckb_testtool::ckb_types::packed::OutPoint, s: u64| {
+        CellInput::new_builder().previous_output(out_point).since(Pack::<Uint64>::pack(&s)).build()
+    };
+
+    // Each group's own owner refunded at its own anchor: passes.
+    let builder = TransactionBuilder::default()
+        .input(since_input(input_a.clone(), mature))
+        .input(since_input(input_b.clone(), mature))
+        .input(CellInput::new_builder().previous_output(extra_a.clone()).build())
+        .input(CellInput::new_builder().previous_output(extra_b.clone()).build())
+        .output(CellOutput::new_builder().capacity(300u64).lock(owner_a.clone()).build())
+        .output_data(Bytes::new().pack())
+        .output(CellOutput::new_builder().capacity(400u64).lock(owner_b.clone()).build())
+        .output_data(Bytes::new().pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_a.clone())
+                .type_(Some(type_script.clone()).pack())
+                .build(),
+        )
+        .output_data(token(1).pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_b.clone())
+                .type_(Some(type_script.clone()).pack())
+                .build(),
+        )
+        .output_data(token(2).pack());
+    let tx = context.complete_tx(builder.build());
+    verify(&context, &tx).expect("each group refunded by its own owner at its own anchor should pass");
+
+    // Swap the anchor outputs' locks: group A's anchor is now locked to
+    // owner_b (not owner_a), and vice versa. Neither group's owner prefix
+    // matches the output at its own anchor index, so both fail.
+    let builder = TransactionBuilder::default()
+        .input(since_input(input_a, mature))
+        .input(since_input(input_b, mature))
+        .input(CellInput::new_builder().previous_output(extra_a).build())
+        .input(CellInput::new_builder().previous_output(extra_b).build())
+        .output(CellOutput::new_builder().capacity(300u64).lock(owner_b).build())
+        .output_data(Bytes::new().pack())
+        .output(CellOutput::new_builder().capacity(400u64).lock(owner_a).build())
+        .output_data(Bytes::new().pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_a)
+                .type_(Some(type_script.clone()).pack())
+                .build(),
+        )
+        .output_data(token(1).pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_b)
+                .type_(Some(type_script).pack())
+                .build(),
+        )
+        .output_data(token(2).pack());
+    let tx = context.complete_tx(builder.build());
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
+}
+
+#[test]
+fn mixed_owner_and_recipient_paths_across_groups_do_not_interfere() {
+    // Group A is spent via the OWNER path (an owner-locked input is
+    // present), so its typed input needs no refund at all -- the refund
+    // gate is recipient-path-only. Group B is spent via the RECIPIENT path
+    // in the same transaction and must still satisfy its own refund at its
+    // own anchor. The two groups' authorization paths must not interfere.
+    let mut context = Context::default();
+    let owner_a = wallet_lock(&mut context, b"owner-a");
+    let recipient_a_unused = wallet_lock(&mut context, b"recipient-a");
+    let owner_b = wallet_lock(&mut context, b"owner-b");
+    let recipient_b = wallet_lock(&mut context, b"recipient-b");
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+
+    let args_a = args_for(&prefix_of(&owner_a), &prefix_of(&recipient_a_unused), deadline);
+    let args_b = args_for(&prefix_of(&owner_b), &prefix_of(&recipient_b), deadline);
+
+    let lock_out_point_a = context.deploy_cell_by_name("tranfr-lock");
+    let lock_a = context.build_script(&lock_out_point_a, args_a).expect("script a");
+    let lock_out_point_b = context.deploy_cell_by_name("tranfr-lock");
+    let lock_b = context.build_script(&lock_out_point_b, args_b).expect("script b");
+    let always = context.deploy_cell(ALWAYS_SUCCESS.clone());
+    let type_script = context
+        .build_script(&always, Bytes::from_static(b"udt"))
+        .expect("type script");
+
+    let typed_cell = |ctx: &mut Context, lock: &Script, capacity: u64| {
+        let co = CellOutput::new_builder()
+            .capacity(capacity)
+            .lock(lock.clone())
+            .type_(Some(type_script.clone()).pack())
+            .build();
+        ctx.create_cell(co, Bytes::new())
+    };
+
+    // Group A's own first input is global index 0; group B's is index 1.
+    let input_a = typed_cell(&mut context, &lock_a, 500);
+    let input_b = typed_cell(&mut context, &lock_b, 300);
+    let extra_owner_a = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(owner_a).build(),
+        Bytes::new(),
+    );
+    let extra_recipient_b = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_b.clone()).build(),
+        Bytes::new(),
+    );
+    let since_input = |out_point: ckb_testtool::ckb_types::packed::OutPoint, s: u64| {
+        CellInput::new_builder().previous_output(out_point).since(Pack::<Uint64>::pack(&s)).build()
+    };
+
+    // Output 0 (group A's anchor) is just the recipient's tokens -- no
+    // owner refund at all, which is fine since A took the owner path.
+    // Output 1 (group B's anchor) refunds owner_b in full.
+    let builder = TransactionBuilder::default()
+        .input(since_input(input_a, mature))
+        .input(since_input(input_b, mature))
+        .input(CellInput::new_builder().previous_output(extra_owner_a).build())
+        .input(CellInput::new_builder().previous_output(extra_recipient_b).build())
+        .output(
+            CellOutput::new_builder()
+                .capacity(500u64)
+                .lock(recipient_b.clone())
+                .type_(Some(type_script.clone()).pack())
+                .build(),
+        )
+        .output_data(token(9).pack())
+        .output(CellOutput::new_builder().capacity(300u64).lock(owner_b).build())
+        .output_data(Bytes::new().pack())
+        .output(
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(recipient_b)
+                .type_(Some(type_script).pack())
+                .build(),
+        )
+        .output_data(token(2).pack());
+    let tx = context.complete_tx(builder.build());
+    verify(&context, &tx).expect("owner-path group A needs no refund; recipient-path group B's own refund suffices");
+}

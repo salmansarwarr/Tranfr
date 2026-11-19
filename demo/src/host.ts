@@ -1,5 +1,5 @@
 import { ccc } from "@ckb-ccc/connector-react";
-import { generatePrivateKey, normalizePrivateKey } from "./chain";
+import { client, generatePrivateKey } from "./chain";
 import { loadStored, saveStored } from "./storage";
 
 /**
@@ -12,20 +12,20 @@ import { loadStored, saveStored } from "./storage";
  *
  * A host wallet sets `window.__TRANFR_HOST__` before the app boots:
  *
- *     window.__TRANFR_HOST__ = { name: "Acme Wallet", privateKey: "0x…" };
+ *     window.__TRANFR_HOST__ = { name: "Acme Wallet", signer: myCccSigner };
  *
- * The key is used to build a `ccc.Signer` for the SDK's renew / reclaim /
- * claim builders (`ownerSigner` / `recipientSigner`, docs/security-model.md):
- * authorization is delegated, so any lock the signer's wallet actually uses
- * works, and a host that only signs on the user's behalf — the normal case
- * for a production wallet — can pass its own `ccc.Signer` implementation
- * instead of a raw private key.
+ * The signer is passed straight through to the SDK's renew / reclaim / claim
+ * builders (`ownerSigner` / `recipientSigner`, docs/security-model.md) and
+ * signs through its own implementation — this app never asks for, stores, or
+ * even sees a private key in wallet mode. Authorization is delegated, so any
+ * lock the signer's wallet actually uses works (JoyID, a browser extension,
+ * hardware wallet, anything CCC supports).
  */
 export interface TranfrHost {
   /** Wallet name shown beside the account. */
   name?: string;
-  /** The signed-in account's secp256k1 key, 32 bytes of hex. */
-  privateKey: string;
+  /** The signed-in account's own signer. */
+  signer: ccc.Signer;
 }
 
 declare global {
@@ -36,7 +36,7 @@ declare global {
 
 export interface HostAccount {
   name: string;
-  privateKey: ccc.Hex;
+  signer: ccc.Signer;
   /** True when no host injected itself and the demo generated the account. */
   simulated: boolean;
 }
@@ -56,20 +56,25 @@ export function walletModeEnabled(): boolean {
 }
 
 /**
- * The signed-in account. With no host present the demo generates one and keeps
- * it in local storage, so wallet mode can be shown standalone — fund that
- * address from the testnet faucet before deploying a policy.
+ * The signed-in account. With a real host injected, its signer is used as-is
+ * — no key of any kind passes through this app. With no host present (the
+ * demo running standalone, not as part of a wallet) this falls back to a
+ * local test key kept in local storage purely so wallet mode can be shown on
+ * its own; fund that address from the testnet faucet before deploying a
+ * policy. That fallback is for the demo's own standalone use and the
+ * scripted testnet runs only — it never runs when a real host is present.
  */
 export function resolveHostAccount(): HostAccount {
   const injected = typeof window === "undefined" ? undefined : window.__TRANFR_HOST__;
   if (injected) {
-    const privateKey = normalizePrivateKey(injected.privateKey);
-    if (!privateKey) throw new Error("window.__TRANFR_HOST__.privateKey must be 32 bytes of hex");
-    return { name: injected.name ?? "Wallet account", privateKey, simulated: false };
+    if (!injected.signer || typeof injected.signer.signTransaction !== "function") {
+      throw new Error("window.__TRANFR_HOST__.signer must be a ccc.Signer");
+    }
+    return { name: injected.name ?? "Wallet account", signer: injected.signer, simulated: false };
   }
 
   const stored = loadStored<ccc.Hex | undefined>("hostKey", undefined);
   const privateKey = stored ?? generatePrivateKey();
   if (!stored) saveStored("hostKey", privateKey);
-  return { name: "Demo wallet account", privateKey, simulated: true };
+  return { name: "Demo wallet account", signer: new ccc.SignerCkbPrivateKey(client, privateKey), simulated: true };
 }

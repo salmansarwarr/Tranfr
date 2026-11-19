@@ -108,3 +108,21 @@ test("recipientPathEligible accepts valid absolute epoch-fraction past deadline"
   assert.equal(recipientPathEligible(justPast, deadline), true);
   assert.equal(recipientPathEligible(wellBefore, deadline), false);
 });
+
+test("packSince rejects an epoch number that doesn't fit the 24-bit field instead of wrapping it", () => {
+  assert.throws(() => packSince(EPOCH_FRACTION_FLAG, 0x1000000n, 0n, 1n), RangeError);
+  // One under the limit is fine, and round-trips without silently wrapping.
+  const packed = packSince(EPOCH_FRACTION_FLAG, 0xffffffn, 0n, 1n);
+  assert.equal((packed >> 0n) & 0xffffffn, 0xffffffn);
+});
+
+test("packSince rejects a negative epoch, index, or length", () => {
+  assert.throws(() => packSince(EPOCH_FRACTION_FLAG, -1n, 0n, 1n), RangeError);
+  assert.throws(() => packSince(EPOCH_FRACTION_FLAG, 0n, -1n, 1n), RangeError);
+  assert.throws(() => packSince(EPOCH_FRACTION_FLAG, 0n, 0n, -1n), RangeError);
+});
+
+test("packSince rejects an index or length that doesn't fit its 16-bit field", () => {
+  assert.throws(() => packSince(EPOCH_FRACTION_FLAG, 0n, 0x10000n, 1n), RangeError);
+  assert.throws(() => packSince(EPOCH_FRACTION_FLAG, 0n, 0n, 0x10000n), RangeError);
+});
