@@ -4,6 +4,7 @@ import {
   ChainClock,
   Identity,
   KeyIdentity,
+  REFRESH_INTERVAL_MS,
   errorMessage,
   formatDuration,
   identityFromSigner,
@@ -15,8 +16,6 @@ import { resolveHostAccount, walletModeEnabled } from "./host";
 import { LogEntry, TrackedCell, cellKey } from "./types";
 import { CreateScreen } from "./components/CreateScreen";
 import { PolicyDashboard } from "./components/PolicyDashboard";
-
-const CLOCK_REFRESH_MS = 30_000;
 
 function useIdentity(privateKey: ccc.Hex | undefined): KeyIdentity | undefined {
   const [identity, setIdentity] = useState<KeyIdentity>();
@@ -85,7 +84,7 @@ export function App() {
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, CLOCK_REFRESH_MS);
+    const timer = setInterval(refresh, REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [refresh]);
 

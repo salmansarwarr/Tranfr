@@ -6,6 +6,9 @@ export const tranfr = new TranfrClient({ client });
 
 export const EXPLORER_URL = "https://pudge.explorer.nervos.org";
 
+/** Shared polling cadence for anything re-fetched periodically (chain clock, balances). */
+export const REFRESH_INTERVAL_MS = 30_000;
+
 export function txUrl(txHash: string): string {
   return `${EXPLORER_URL}/transaction/${txHash}`;
 }
