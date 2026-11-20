@@ -91,17 +91,35 @@ const TRANFR_SCRIPT_CONFIG = {
 };
 ```
 
-## Build artifact (local, unverified by a second machine)
+## Build artifact
 
 Current binary — input-presence authorization (`docs/spec.md` v2) with the
 positional refund-anchor fix for issue #1:
 
 | Field | Value |
 |---|---|
-| Binary | `build/release/tranfr-lock` (`make build CONTRACT=tranfr-lock`) |
+| Binary | `build/release/tranfr-lock` |
+| Build command | `mkdir -p build/release && BUILD_DIR=build/release make -e -C contracts/tranfr-lock build` |
+| Rust toolchain | `1.98.1`, target `riscv64imac-unknown-none-elf` (pinned in `.github/workflows/ci.yml`'s `contract` job) |
+| Dependency versions | `Cargo.lock` (repo root, tracked in git) |
 | Size | 41096 bytes |
 | sha256 | `3e3d91e0553412e6f33b2de0dab4767a166fc2f1e8522be7aeb3ea7762400bb7` |
 | CKB data hash (blake2b-256, `ckb-default-hash`) | `0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2` |
+
+**Use that build command, not `make build CONTRACT=tranfr-lock`** (the
+top-level Makefile's single-contract path): it always also runs `cargo build
+-p tranfr-lock-sim`, which fails because no `native-simulators/tranfr-lock-sim`
+crate exists in this repo. Calling the contract's own Makefile target
+directly, as above, skips that and is the command CI and this table both
+actually use — a passing CI run building the binary this way is therefore
+evidence a checkout reproduces the deployed bytes, which it would not be if CI
+quietly used a different path than what's documented here.
+
+Independent rebuild comparison: rebuilt from commit `f6ae9f9937233db7db4352b9eccf6b54f9d80418`
+with the command and toolchain above; sha256 and CKB data hash both matched
+the table above and the deployed cell's `data_hash` exactly (verified
+2026-11-20). The artifact and this comparison are archived at
+`docs/evidence/tranfr-lock-rebuild-f6ae9f9.txt`.
 
 Superseded binaries: input-presence pre-fix (v2) size 40824, sha256
 `4e92e66d95b7430c88d22879d7f65ed7ca45534f8a9698a03384f272dc8ed1ce`, data hash
@@ -117,10 +135,6 @@ These hashes are from a local `clang-14` release build; a reproducible Docker
 build (`scripts/reproducible_build_docker`) may differ, in which case re-derive
 the three values and update `scripts/deploy.ts`'s `EXPECTED_*` constants, which
 are display-only and don't block deployment.
-
-The `make build` run ends with a `tranfr-lock-sim` package error from the
-template's simulator step. The binary is already copied by then; the error is
-unrelated to the artifact.
 
 ## Deployment Script
 

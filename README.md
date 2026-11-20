@@ -208,18 +208,20 @@ Turn it on with `?mode=wallet`, `VITE_WALLET_MODE=1`, or by having the host
 inject itself before the app boots:
 
 ```js
-window.__TRANFR_HOST__ = { name: "Acme Wallet", privateKey: "0x…" };
+window.__TRANFR_HOST__ = { name: "Acme Wallet", signer: myCccSigner };
 ```
 
-With no host present the demo generates the account itself and keeps the key
-in local storage; fund that address from the faucet before deploying.
+`myCccSigner` is a `ccc.Signer` the host already has (a browser-extension
+wallet, hardware wallet, or any other CCC-supported signer) — this app never
+asks for, stores, or sees a private key in wallet mode. With no host present
+the demo generates a throwaway test-key account itself and keeps the key in
+local storage; fund that address from the faucet before deploying.
 
-The host supplies a key because the demo builds a `ccc.Signer` from it for the
-SDK's renew/reclaim/claim builders (`ownerSigner`/`recipientSigner`). Since
-authorization is delegated (`docs/security-model.md`), any lock the host
-already uses works — a production wallet integration can pass its own
-`ccc.Signer` implementation instead of a raw private key; see
-`demo/src/host.ts`.
+The signer is passed straight through to the SDK's renew/reclaim/claim
+builders (`ownerSigner`/`recipientSigner`). Since authorization is delegated
+(`docs/security-model.md`), any lock the host already uses works; see
+`demo/src/host.ts` for the full interface and the test-key fallback it uses
+only when no host is injected.
 
 ### Deploying the demo
 

@@ -235,14 +235,14 @@ export function CreateScreen(props: CreateScreenProps) {
                 <div className="key-grid">
                   <KeyCard
                     title="Owner key"
-                    description="Signs renewals and reclaims. Never needs funds: fees come out of the Tranfr cell."
+                    description="Signs renewals and reclaims. Needs a small testnet balance of its own: the lock has no signature to check, so authorizing a spend means this address must supply a spendable cell."
                     privateKey={ownerKey}
                     identity={owner}
                     onChange={props.onOwnerKey}
                   />
                   <KeyCard
                     title="Recipient key"
-                    description="Can claim the cell once the deadline passes. Also needs no funds."
+                    description="Can claim the cell once the deadline passes. Also needs a small testnet balance of its own, for the same reason."
                     privateKey={recipientKey}
                     identity={recipient}
                     onChange={props.onRecipientKey}

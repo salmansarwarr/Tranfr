@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ccc } from "@ckb-ccc/connector-react";
-import { Identity, generatePrivateKey, normalizePrivateKey, shortHex } from "../chain";
+import { Identity, formatCkb, generatePrivateKey, normalizePrivateKey, shortHex } from "../chain";
 
 interface KeyCardProps {
   title: string;
@@ -14,7 +14,25 @@ export function KeyCard({ title, description, privateKey, identity, onChange }: 
   const [input, setInput] = useState("");
   const [error, setError] = useState<string>();
   const [revealed, setRevealed] = useState(false);
+  const [balance, setBalance] = useState<bigint>();
   const inputId = `${title.toLowerCase().replace(/\s+/g, "-")}-input`;
+
+  // This key needs at least one spendable cell of its own to authorize a
+  // renew/reclaim/claim (the lock has no witness of its own to sign with;
+  // authorization is an input locked to this address) — so its testnet
+  // balance matters here, unlike the funding wallet's.
+  useEffect(() => {
+    let cancelled = false;
+    setBalance(undefined);
+    if (!identity) return;
+    identity.signer
+      .getBalance()
+      .then((value) => !cancelled && setBalance(value))
+      .catch(() => !cancelled && setBalance(undefined));
+    return () => {
+      cancelled = true;
+    };
+  }, [identity]);
 
   function importKey() {
     const key = normalizePrivateKey(input);
@@ -38,6 +56,13 @@ export function KeyCard({ title, description, privateKey, identity, onChange }: 
           <dd className="wrap">{identity?.address ?? "Deriving…"}</dd>
           <dt>Lock hash</dt>
           <dd title={identity?.lockHash}>{identity ? shortHex(identity.lockHash) : "…"}</dd>
+          <dt>Testnet balance</dt>
+          <dd>
+            {balance === undefined ? "…" : `${formatCkb(balance)} CKB`}
+            {balance === 0n && (
+              <span className="hint"> — fund this address before renewing, reclaiming, or claiming.</span>
+            )}
+          </dd>
           <dt>Private key</dt>
           <dd className="wrap">
             {revealed ? privateKey : "•".repeat(24)}{" "}

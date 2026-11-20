@@ -93,6 +93,27 @@ function authorizingInput(tx: ccc.Transaction, tranfrLock: ccc.ScriptLike): ccc.
   return tx.inputs.find((i) => i.cellOutput && !i.cellOutput.lock.eq(tranfrLockScript))?.cellOutput;
 }
 
+/**
+ * A signer standing in for a wallet that manages more than one address: it
+ * signs with `privateKey` as usual, but `getAddressObjs` reports `decoyScript`
+ * first, so a builder that naively took the first/any address instead of the
+ * one actually matching the policy's role would authorize with the wrong one.
+ */
+class MultiAddressSigner extends ccc.SignerCkbPrivateKey {
+  constructor(
+    client: ccc.Client,
+    privateKey: ccc.HexLike,
+    private readonly decoyScript: ccc.Script,
+  ) {
+    super(client, privateKey);
+  }
+
+  async getAddressObjs(): Promise<ccc.Address[]> {
+    const own = await super.getAddressObjs();
+    return [ccc.Address.fromScript(this.decoyScript, this.client), ...own];
+  }
+}
+
 test("isRecoveryEligible returns false before the deadline and true at/after it", async () => {
   const deadline = packSince(EPOCH_FRACTION_FLAG, 540n, 0n, 1n);
 
@@ -338,6 +359,48 @@ test("renewTranfr can change the recipient", async () => {
   const newArgs = decodeArgs(tx.outputs[0].lock.args);
   assert.equal(newArgs.recipientLockHashPrefix, lockHashPrefix(newRecipientLock));
   assert.notEqual(newArgs.recipientLockHashPrefix, oldRecipientLockHashPrefix);
+});
+
+test("renewTranfr authorizes with the owner's matching address, not just any address the signer reports", async () => {
+  const genericClient = new ccc.ClientPublicTestnet();
+  const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, genericClient);
+  const decoyScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, genericClient);
+  const cell = buildTranfrCell({
+    ownerLockHashPrefix: lockHashPrefix(ownerScript),
+    recipientLockHashPrefix: dummyLockHashPrefix(0x22),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 100n, 0n, 1n),
+  });
+
+  // Only the owner's own address has a spendable cell; the decoy (reported first) has none.
+  const rpcClient = new TestClient([200n, 0n, 1n], [walletCell(ownerScript)], [50n, 0n, 1n]) as unknown as ccc.Client;
+  const ownerSigner = new MultiAddressSigner(rpcClient, OWNER_PRIVATE_KEY, decoyScript);
+  const client = new TranfrClient({ client: rpcClient });
+
+  const tx = await client.renewTranfr({ cell, ownerSigner, newDurationEpochs: 10n });
+
+  const authInput = authorizingInput(tx, cell.cellOutput.lock);
+  assert.ok(authInput?.lock.eq(ownerScript), "must authorize with the owner-matching address, not the decoy");
+});
+
+test("renewTranfr rejects an owner signer whose addresses don't include the policy's owner lock", async () => {
+  const genericClient = new ccc.ClientPublicTestnet();
+  const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, genericClient);
+  const otherScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, genericClient);
+  const cell = buildTranfrCell({
+    ownerLockHashPrefix: lockHashPrefix(ownerScript),
+    recipientLockHashPrefix: dummyLockHashPrefix(0x22),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 100n, 0n, 1n),
+  });
+
+  // The signer's key derives a different address than the one recorded as owner.
+  const rpcClient = new TestClient([200n, 0n, 1n], [walletCell(otherScript)], [50n, 0n, 1n]) as unknown as ccc.Client;
+  const ownerSigner = new ccc.SignerCkbPrivateKey(rpcClient, RECIPIENT_PRIVATE_KEY);
+  const client = new TranfrClient({ client: rpcClient });
+
+  await assert.rejects(
+    () => client.renewTranfr({ cell, ownerSigner, newDurationEpochs: 10n }),
+    /no address matching this policy's owner lock/,
+  );
 });
 
 test("buildOwnerReclaim produces a tx authorized by an owner-locked input", async () => {

@@ -13,7 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned to the exact compiler the recorded deployment artifact
+      # (docs/deployment.md) was built with — "stable" floats forward and
+      # would silently drift from that artifact. Not a rust-toolchain.toml:
+      # that would also force every local `cargo`/`rustc` invocation through
+      # rustup's toolchain resolution, which hangs in network-restricted dev
+      # environments; pinning only here keeps that cost in CI, which already
+      # expects to fetch toolchains.
+      - uses: dtolnay/rust-toolchain@1.98.1
         with:
           targets: riscv64imac-unknown-none-elf
       - uses: actions/cache@v4

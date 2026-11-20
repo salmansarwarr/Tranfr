@@ -262,20 +262,64 @@ export class TranfrClient {
   }
 
   /**
+   * Adds the authorizing input for `role`. A `ccc.Signer` can expose several
+   * addresses (a wallet managing more than one account), and
+   * `completeInputsAddOne`/`findCells` search across *all* of them — so
+   * without this, the cell added to authorize the spend could come from an
+   * address that doesn't match `expectedLockHashPrefix` at all, producing a
+   * transaction that signs successfully but the lock rejects on-chain
+   * (`ERR_NO_AUTHORIZING_INPUT`). This instead picks the one address of the
+   * signer's that actually matches the role recorded on the cell, and fails
+   * fast, client-side, when the signer has none.
+   */
+  private async addRoleAuthorizingInput(
+    tx: ccc.Transaction,
+    signer: ccc.Signer,
+    expectedLockHashPrefix: ccc.Hex,
+    role: "owner" | "recipient",
+  ): Promise<void> {
+    const addresses = await signer.getAddressObjs();
+    const match = addresses.find((address) => lockHashPrefix(address.script) === expectedLockHashPrefix);
+    if (!match) {
+      throw new Error(
+        `The ${role} signer has no address matching this policy's ${role} lock ` +
+          `(prefix ${expectedLockHashPrefix}); authorizing this spend needs an input locked exactly to that address.`,
+      );
+    }
+
+    for await (const cell of this.client.findCellsOnChain({
+      script: match.script,
+      scriptType: "lock",
+      scriptSearchMode: "exact",
+      filter: { scriptLenRange: [0, 1], outputDataLenRange: [0, 1] },
+    })) {
+      if (tx.inputs.some((input) => input.previousOutput.eq(cell.outPoint))) continue;
+      tx.addInput(cell);
+      return;
+    }
+    throw new Error(
+      `No spendable cell found for the ${role} address (prefix ${expectedLockHashPrefix}); ` +
+        "fund it with at least one cell on testnet before this action.",
+    );
+  }
+
+  /**
    * Shared tail end of renew/reclaim/claim. Tranfr's lock has no witness of
-   * its own to sign: authorization is the presence of an input locked to
-   * `signer`, which this adds unconditionally (`completeInputsAddOne`) even
-   * when the transaction already balances, so the on-chain check always has
-   * one to find. `completeFeeBy` then pays the fee from that same signer
-   * (and any shortfall besides) and returns any excess as change back to the
-   * signer's own recommended address, and `signTransaction` signs it.
+   * its own to sign: authorization is the presence of an input locked to the
+   * expected role (added above) even when the transaction already balances,
+   * so the on-chain check always has one to find. `completeFeeBy` then pays
+   * the fee from `signer` (any of its addresses, and any shortfall besides)
+   * and returns any excess as change back to the signer's own recommended
+   * address, and `signTransaction` signs it.
    */
   private async finalizeSpend(
     tx: ccc.Transaction,
     signer: ccc.Signer,
     feeRate: ccc.NumLike | undefined,
+    expectedLockHashPrefix: ccc.Hex,
+    role: "owner" | "recipient",
   ): Promise<ccc.Transaction> {
-    await tx.completeInputsAddOne(signer);
+    await this.addRoleAuthorizingInput(tx, signer, expectedLockHashPrefix, role);
     await tx.completeFeeBy(signer, feeRate ?? DEFAULT_FEE_RATE);
     return signer.signTransaction(tx);
   }
@@ -337,7 +381,7 @@ export class TranfrClient {
     });
     this.addSpendCellDeps(tx, cell, params.cellDeps);
 
-    return this.finalizeSpend(tx, ownerSigner, feeRate);
+    return this.finalizeSpend(tx, ownerSigner, feeRate, currentArgs.ownerLockHashPrefix, "owner");
   }
 
   /**
@@ -347,6 +391,7 @@ export class TranfrClient {
    */
   public async buildOwnerReclaim(params: ReclaimTranfrParams): Promise<ccc.Transaction> {
     const { cell, ownerSigner, feeRate } = params;
+    const args = decodeArgs(cell.cellOutput.lock.args);
     const toLock = params.toLock
       ? ccc.Script.from(params.toLock)
       : (await ownerSigner.getRecommendedAddressObj()).script;
@@ -358,7 +403,7 @@ export class TranfrClient {
     });
     this.addSpendCellDeps(tx, cell, params.cellDeps);
 
-    return this.finalizeSpend(tx, ownerSigner, feeRate);
+    return this.finalizeSpend(tx, ownerSigner, feeRate, args.ownerLockHashPrefix, "owner");
   }
 
   /**
@@ -394,7 +439,7 @@ export class TranfrClient {
         outputsData: [cell.outputData],
       });
       this.addSpendCellDeps(tx, cell, params.cellDeps);
-      return this.finalizeSpend(tx, recipientSigner, feeRate);
+      return this.finalizeSpend(tx, recipientSigner, feeRate, args.recipientLockHashPrefix, "recipient");
     }
 
     // Typed cell (e.g. a UDT): the lock requires the cell's whole capacity to
@@ -441,6 +486,6 @@ export class TranfrClient {
     });
     this.addSpendCellDeps(tx, cell, params.cellDeps);
 
-    return this.finalizeSpend(tx, recipientSigner, feeRate);
+    return this.finalizeSpend(tx, recipientSigner, feeRate, args.recipientLockHashPrefix, "recipient");
   }
 }

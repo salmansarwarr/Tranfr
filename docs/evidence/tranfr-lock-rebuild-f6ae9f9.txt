@@ -1,0 +1,47 @@
+Independent rebuild comparison — tranfr-lock contract binary
+==============================================================
+
+Commit:    f6ae9f9937233db7db4352b9eccf6b54f9d80418
+Date:      2026-11-20
+Toolchain: rustc 1.98.1 (48a229cea 2026-09-01), cargo 1.98.1 (797e8a9bc 2026-08-05)
+Target:    riscv64imac-unknown-none-elf
+Target CC: clang-14
+
+Build command (matches docs/deployment.md and .github/workflows/ci.yml's
+`contract` job — not the top-level `make build CONTRACT=tranfr-lock`, which
+always also fails trying to build a nonexistent tranfr-lock-sim crate):
+
+    mkdir -p build/release
+    BUILD_DIR=build/release make -e -C contracts/tranfr-lock build
+
+Output:
+
+    $ BUILD_DIR=build/release make -e -C contracts/tranfr-lock build
+    make: Entering directory 'contracts/tranfr-lock'
+    RUSTFLAGS="-C target-feature=+zba,+zbb,+zbc,+zbs -C passes=lower-atomic -C debug-assertions" TARGET_CC="clang-14" TARGET_AR="llvm-ar-14" \
+            cargo build --target=riscv64imac-unknown-none-elf --release
+        Finished `release` profile [optimized + debuginfo] target(s) in 0.13s
+    Copying binary tranfr-lock to build directory
+    make: Leaving directory 'contracts/tranfr-lock'
+
+Resulting artifact: build/release/tranfr-lock, 41096 bytes.
+
+    $ sha256sum build/release/tranfr-lock
+    3e3d91e0553412e6f33b2de0dab4767a166fc2f1e8522be7aeb3ea7762400bb7  build/release/tranfr-lock
+
+    $ node -e "const {ccc}=require('@ckb-ccc/core');console.log(ccc.hashCkb(require('fs').readFileSync('build/release/tranfr-lock')))"
+    0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2
+
+Comparison against the recorded "current binary" entry and the deployed
+testnet cell's data_hash in docs/deployment.md:
+
+    sha256:    3e3d91e0553412e6f33b2de0dab4767a166fc2f1e8522be7aeb3ea7762400bb7  -- MATCH
+    data_hash: 0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2 -- MATCH (deployed testnet cell's data_hash)
+
+Conclusion: a clean checkout of f6ae9f9, built with the documented command
+and pinned toolchain, reproduces the exact bytes deployed on testnet. This
+is a local-build comparison only (no transaction was sent); it does not by
+itself prove the CI job's own build step produces the identical artifact
+(different machine, same documented command and toolchain, since CI pins the
+same rustc 1.98.1 as of this commit) — re-run this comparison after any
+change to contracts/tranfr-lock, the pinned toolchain, or Cargo.lock.

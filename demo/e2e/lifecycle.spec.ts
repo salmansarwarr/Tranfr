@@ -66,8 +66,24 @@ async function awaitActivity(page: Page, message: string, timeout = 300_000): Pr
   return href!.slice(href!.lastIndexOf("/") + 1);
 }
 
-async function countActivity(page: Page, message: string) {
-  return page.locator(".ledger-entry", { hasText: message }).count();
+/**
+ * The most recent transaction touching `address`'s lock. Spending a Tranfr
+ * cell (reclaim/claim) also untracks it, which navigates away in the same
+ * render as the completion ledger entry is added — so that entry is never
+ * actually painted to the DOM for this app to wait on. Reading the chain
+ * directly instead is independent of that render timing.
+ */
+async function latestTxTo(address: string): Promise<string> {
+  const client = new ccc.ClientPublicTestnet();
+  const script = (await ccc.Address.fromString(address, client)).script;
+  for await (const tx of client.findTransactions(
+    { script, scriptType: "lock", scriptSearchMode: "exact" },
+    "desc",
+    1,
+  )) {
+    return tx.txHash;
+  }
+  throw new Error(`No transactions found for ${address}`);
 }
 
 /** A tracked policy's row on the create screen. */
@@ -129,13 +145,20 @@ test("start: keys, wallet, create A/B/C, renew A, reclaim C", async ({ browser }
     fs.chmodSync(STORAGE(), 0o600);
   };
 
-  // 1. Keys, generated in the UI.
+  // 1. Keys, generated in the UI, each funded with one small cell: the lock
+  // has no witness of its own to check, so authorizing a renew/reclaim/claim
+  // means the owner/recipient address itself must supply a spendable input
+  // (docs/security-model.md) — only the funding wallet being funded does not
+  // establish that the documented flow works with fresh role addresses.
   for (const title of ["Owner key", "Recipient key"]) {
     const card = page.locator(".key-card", { hasText: title });
     await card.getByRole("button", { name: "Generate key", exact: true }).click();
     const address = card.locator("dd").first();
     await expect(address).toContainText("ckt1", { timeout: 30_000 });
-    log.addresses[title.split(" ")[0].toLowerCase()] = (await address.innerText()).trim();
+    const addressText = (await address.innerText()).trim();
+    const role = title.split(" ")[0].toLowerCase();
+    log.addresses[role] = addressText;
+    record(log, `fund ${role} key (setup, not part of the demo)`, await fundAddress(addressText, 100));
   }
   await persist();
 
@@ -151,19 +174,23 @@ test("start: keys, wallet, create A/B/C, renew A, reclaim C", async ({ browser }
 
   // 3. Create A, B, C through the create form, each with a 1-epoch deadline.
   // Deploying lands on that policy's dashboard, so Reset returns for the next one.
+  // The ledger only renders inside the dashboard, not the create form, so an
+  // entry count taken while still on the create form can't observe this
+  // create's entry arriving — it (and every earlier entry) only appears, all
+  // at once, the instant the app navigates to the dashboard. Waiting for the
+  // dashboard itself, then reading the latest entry there, sidesteps that.
   for (const name of ["A", "B", "C"]) {
-    const before = await countActivity(page, "Tranfr cell created.");
     await page.getByLabel("Capacity (CKB)").fill("200");
     await page.getByRole("button", { name: "Use 1", exact: true }).click();
     await page.getByRole("button", { name: "Deploy policy → ACTIVE", exact: true }).click();
-    await expect(page.locator(".ledger-entry", { hasText: "Tranfr cell created." })).toHaveCount(before + 1, {
-      timeout: 300_000,
-    });
-    const txHash = await awaitActivity(page, "Tranfr cell created.");
+    await expect(page.locator(".active-badge")).toHaveText("ACTIVE", { timeout: 300_000 });
+    const entry = page.locator(".ledger-entry", { hasText: "Tranfr cell created." }).first();
+    await expect(entry).toBeVisible();
+    const href = await entry.locator("a").getAttribute("href");
+    const txHash = href!.slice(href!.lastIndexOf("/") + 1);
     log.cells[name] = txHash;
     record(log, `create ${name} (create form, wallet-funded)`, txHash);
     await persist();
-    await expect(page.locator(".active-badge")).toHaveText("ACTIVE", { timeout: 120_000 });
     await shot(page, `02-dashboard-${name}`);
     await resetToCreate(page);
   }
@@ -188,10 +215,10 @@ test("start: keys, wallet, create A/B/C, renew A, reclaim C", async ({ browser }
   // 5. Owner reclaims C before its deadline.
   await openPolicy(page, log.cells.C);
   await page.getByRole("button", { name: "Reclaim assets", exact: true }).click();
-  record(log, "owner reclaim C before deadline (Reclaim assets button)", await awaitActivity(page, "Reclaim committed."));
   // Spending a cell untracks it, which returns to the create screen.
-  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
   await expect(trackedRow(page, log.cells.C)).toHaveCount(0);
+  record(log, "owner reclaim C before deadline (Reclaim assets button)", await latestTxTo(log.addresses.owner));
   delete log.cells.C;
   fs.writeFileSync(LOG(), JSON.stringify(log, null, 2));
   await shot(page, "03-after-renew-and-reclaim");
@@ -225,17 +252,17 @@ test("finish: claim A as recipient, reclaim B as owner after the deadline", asyn
   await openPolicy(page, log.cells.A);
   await page.getByRole("button", { name: "View as recovery recipient", exact: true }).click();
   await page.getByRole("button", { name: "Attempt claim", exact: true }).click();
-  const claimHash = await awaitActivity(page, "Claim committed.");
-  record(log, "recipient claim A after deadline (Attempt claim button)", claimHash);
-  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
   await expect(trackedRow(page, log.cells.A)).toHaveCount(0);
+  const claimHash = await latestTxTo(log.addresses.recipient);
+  record(log, "recipient claim A after deadline (Attempt claim button)", claimHash);
 
   // Owner reclaims B, after the deadline.
   await openPolicy(page, log.cells.B);
   await page.getByRole("button", { name: "Reclaim assets", exact: true }).click();
-  record(log, "owner reclaim B after deadline (Reclaim assets button)", await awaitActivity(page, "Reclaim committed."));
-  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
   await expect(trackedRow(page, log.cells.B)).toHaveCount(0);
+  record(log, "owner reclaim B after deadline (Reclaim assets button)", await latestTxTo(log.addresses.owner));
   await shot(page, "05-done");
 
   // Independent check from the chain: the claim paid the recipient's address shown in the UI.

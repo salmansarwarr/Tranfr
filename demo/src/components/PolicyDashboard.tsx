@@ -184,8 +184,25 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   const badge = claimable ? "DEADLINE PASSED" : "ACTIVE";
   const renewValid = renewEpochs.trim() === "" || (Number.isInteger(Number(renewEpochs)) && Number(renewEpochs) >= 1);
 
-  async function renew(explicitEpochs?: string) {
-    const epochs = (explicitEpochs ?? renewEpochs).trim();
+  // Heartbeat/renew/reclaim/claim on a typed cell (e.g. a UDT) need that
+  // type script's cell deps, and a typed claim also needs the owner's full
+  // lock (only its 20-byte prefix is on chain) — neither of which this demo
+  // collects. Rather than build a request that the SDK will reject, typed
+  // policies are watch-only here.
+  const isTyped = !!status.cell.cellOutput.type;
+
+  /** Primary action: extends the deadline only, never touches the recipient. */
+  async function heartbeat() {
+    await run(
+      "Renew",
+      async () => tranfr.renewTranfr({ cell: status!.cell, ownerSigner: owner!.signer }),
+      (txHash) => props.onRenewed(txHash, cell.durationEpochs),
+    );
+  }
+
+  /** Advanced form: an explicit policy update, which may also change the recipient. */
+  async function updatePolicy() {
+    const epochs = renewEpochs.trim();
     await run(
       "Renew",
       async () =>
@@ -280,6 +297,14 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                 </h2>
               </div>
 
+              {isTyped && (
+                <p className="role-controls-message">
+                  This policy protects a typed cell (e.g. a UDT). This demo doesn&rsquo;t collect that type
+                  script&rsquo;s cell deps or the owner&rsquo;s full lock, so it can only show status here, watch-only
+                  — use the SDK directly (<span className="mono">cellDeps</span>/<span className="mono">ownerLock</span>)
+                  to act on it.
+                </p>
+              )}
               {viewingAs === "owner" ? (
                 <>
                   <p className="role-controls-message">
@@ -294,8 +319,8 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                   <button
                     type="button"
                     className="role-controls-button role-primary"
-                    disabled={!isOwner || !!busy}
-                    onClick={() => renew("")}
+                    disabled={!isOwner || !!busy || isTyped}
+                    onClick={() => heartbeat()}
                   >
                     {busy === "Renew" ? "Sending heartbeat…" : "Send heartbeat"}
                   </button>
@@ -303,7 +328,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                     <button
                       type="button"
                       className="heartbeat-button"
-                      disabled={!isOwner || !!busy}
+                      disabled={!isOwner || !!busy || isTyped}
                       onClick={() =>
                         run(
                           "Reclaim",
@@ -389,8 +414,8 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         <button
                           type="button"
                           className="amber-button"
-                          disabled={!isOwner || !!busy || !renewValid}
-                          onClick={() => renew()}
+                          disabled={!isOwner || !!busy || !renewValid || isTyped}
+                          onClick={() => updatePolicy()}
                         >
                           {busy === "Renew" ? "Renewing…" : "Renew"}
                         </button>
@@ -412,7 +437,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                   <button
                     type="button"
                     className="role-controls-button role-primary claim-action"
-                    disabled={!isRecipient || !claimable || !!busy}
+                    disabled={!isRecipient || !claimable || !!busy || isTyped}
                     onClick={() =>
                       run(
                         "Claim",
