@@ -20,17 +20,25 @@ export function KeyCard({ title, description, privateKey, identity, onChange }: 
   // This key needs at least one spendable cell of its own to authorize a
   // renew/reclaim/claim (the lock has no witness of its own to sign with;
   // authorization is an input locked to this address) — so its testnet
-  // balance matters here, unlike the funding wallet's.
+  // balance matters here, unlike the funding wallet's. Polled, not fetched
+  // once: this is the balance the "fund this address" hint below is telling
+  // the user to go change, so a one-shot fetch would keep showing 0 CKB (and
+  // the hint) after they've actually funded it, until something unrelated
+  // happened to remount the card.
   useEffect(() => {
     let cancelled = false;
     setBalance(undefined);
     if (!identity) return;
-    identity.signer
-      .getBalance()
-      .then((value) => !cancelled && setBalance(value))
-      .catch(() => !cancelled && setBalance(undefined));
+    const fetchBalance = () =>
+      identity.signer
+        .getBalance()
+        .then((value) => !cancelled && setBalance(value))
+        .catch(() => !cancelled && setBalance(undefined));
+    fetchBalance();
+    const timer = setInterval(fetchBalance, 30_000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, [identity]);
 
