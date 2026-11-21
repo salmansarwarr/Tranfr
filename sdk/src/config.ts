@@ -7,11 +7,10 @@ import { TranfrConfig } from "./types.js";
  *
  * This is the input-presence-authorization binary (docs/spec.md v2,
  * 48-byte args, no witness) with the positional (per-group) refund-output
- * fix for issue #1 (docs/security-model.md §5.2) — the same contract source
- * as the prior deployment, redeployed from a reproducible build (path-remapped,
- * pinned rustc 1.98.1, committed Cargo.lock) because the prior deployment's
- * binary embedded its builder's file paths and could not be reproduced
- * anywhere else. Prior deployments are kept as superseded in
+ * fix for issue #1 (docs/security-model.md §5.2), and — since v2.2 — the
+ * rule that a typed claim's owner refund carries no type script
+ * (ERR_TYPED_OWNER_REFUND). The code cell holds the binary GitHub CI built
+ * and hash-checked from commit 862e200 (docs/deployment.md). Prior deployments are kept as superseded in
  * docs/deployment.md's "previous deployments" section.
  */
 export const TRANFR_TESTNET_CONFIG: TranfrConfig = {

@@ -154,7 +154,7 @@ The recipient path checks for a recipient-locked input, then the `since` gate, t
 | Cell dep | `0xdcd67ea1d20bd96340a6d11e6082904320ede1f962f947a525df6ab3528ca4be` index `0`, `dep_type = code` |
 | Binary data hash | `0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd` |
 
-This is the input-presence-authorization binary (§1–§3 above) with the positional refund-anchor fix for issue #1 and the plain-refund rule (§5.1), 40,856 bytes, built from commit `862e200` and verified by an independent CI rebuild (`docs/deployment.md`). Prior deployments are kept as superseded in `docs/deployment.md`'s "previous deployments" section.
+This is the input-presence-authorization binary (§1–§3 above) with the positional refund-anchor fix for issue #1 and the plain-refund rule (§5.1), 40,856 bytes, built from commit `862e200` and reproduced byte-for-byte by GitHub CI on a separate runner (`docs/deployment.md`). Prior deployments are kept as superseded in `docs/deployment.md`'s "previous deployments" section.
 
 Because the deployment uses Type ID, cells reference the script by its type hash, not its code. Whoever controls the code cell can replace the binary for every Tranfr cell. This is acceptable for a testnet proof of concept and must not carry over to mainnet as-is (`docs/security-model.md` §2.1).
 

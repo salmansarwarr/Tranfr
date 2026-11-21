@@ -127,12 +127,15 @@ Build and deploy steps for reproducing these hashes are in
 builder's file paths remapped out (`contracts/tranfr-lock/Makefile`), the
 toolchain pinned in CI and dependencies pinned by the tracked `Cargo.lock`.
 For commit `862e200`, GitHub Actions, a clean `ubuntu:22.04` container and
-the development machine all built identical bytes, and the deployed code cell
+the development machine all built identical bytes (CI on a GitHub runner;
+the container and the direct build on one development machine), and the deployed code cell
 holds CI's own artifact (`docs/evidence/tranfr-lock-reproducible-build.txt`).
 CI rebuilds it from scratch on every push and fails if its sha256 or data
 hash differ from the values above.
-The full lifecycle (plain, UDT, and a non-`secp256k1_blake160`-lock case) has
-been re-run against this deployment — see "Test coverage" below.
+The plain and UDT lifecycles have been re-run against this deployment with
+fresh role addresses; the non-`secp256k1_blake160`-lock (multisig) case was
+last run against the v2.1 source, before the plain-refund rule — see
+[`docs/testnet-evidence.md`](docs/testnet-evidence.md).
 
 ## Repository structure
 
@@ -154,7 +157,7 @@ Requirements: Rust with the `riscv64imac-unknown-none-elf` target and clang
 ```bash
 npm install
 
-npm run test:contract    # 45 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
+npm run test:contract    # 48 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
 npm run test:sdk         # 55 SDK tests, incl. the TypeScript since-comparison
 npm run build            # SDK -> sdk/dist (JS + .d.ts); the package entry points
 npm run typecheck
@@ -290,7 +293,10 @@ from the deployed one.
   part refunded. It also checks the cross-lock-group invariant (issue #1):
   two separate recipient-path groups sharing the same owner cannot both
   count the same refund output — each group's refund is anchored to a
-  position only that group can claim. All tests run under `ckb-testtool`;
+  position only that group can claim. The refund itself must be plain CKB:
+  an owner-locked refund carrying a type script is rejected, including when a
+  plain one sits elsewhere in the transaction and when only one of two groups
+  is affected. All tests run under `ckb-testtool`;
   none involve a signature — this lock verifies none.
 - **Composition evaluation:** a `ckb-testtool` suite
   (`tests/src/composition.rs`) that runs the real deployed Time Lock and Cheque
@@ -326,8 +332,9 @@ connector, then create, renew, reclaim and claim, with screenshots. That run
 predates this revision and has not been repeated against the new deployment.
 
 **Not yet verified:** the demo UI against the redeployed contract, a real
-wallet (JoyID, MetaMask) behind the connector, an independent rebuild of the
-deployed binary, and an external audit.
+wallet (JoyID, MetaMask) behind the connector, a rebuild by a third party
+(the only rebuilds so far are this project's own CI and development
+machine), and an external audit.
 
 ## Roadmap
 
@@ -343,7 +350,7 @@ deployed binary, and an external audit.
 | Done | Re-run the plain, UDT, and non-secp256k1-lock lifecycles on testnet against the new deployment ([evidence](docs/testnet-evidence.md)) |
 | Done | Fix the typed-cell refund rule's cross-lock-group gap (issue #1): anchor each group's refund to a position unique to that group instead of scanning outputs transaction-wide; redeployed and re-verified on testnet |
 | Next | Re-run the demo UI click-through against the new deployment; try the demo with a real wallet (JoyID, MetaMask) |
-| Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell); independent build reproduction; external audit |
+| Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell); build reproduction by a third party; external audit |
 | Future | Multi-recipient/threshold recovery |
 
 ## References

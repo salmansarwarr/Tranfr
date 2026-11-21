@@ -11,8 +11,11 @@ rustc -vV
 rustup component list --installed
 cd /src
 mkdir -p build/release && CLANG=clang-14 BUILD_DIR=build/release make -e -C contracts/tranfr-lock build
-EXPECTED_SHA256=$(sed -n 's/^ *EXPECTED_SHA256: //p' .github/workflows/ci.yml)
-EXPECTED_DATA_HASH=$(sed -n 's/^ *EXPECTED_DATA_HASH: "\(.*\)"/\1/p' .github/workflows/ci.yml)
+# Values are read from ci.yml so this always checks what CI checks; quotes are optional there.
+expected() { sed -n "s/^ *$1: *[\"']\{0,1\}\([0-9a-fx]*\)[\"']\{0,1\} *$/\1/p" .github/workflows/ci.yml; }
+EXPECTED_SHA256=$(expected EXPECTED_SHA256)
+EXPECTED_DATA_HASH=$(expected EXPECTED_DATA_HASH)
+test -n "$EXPECTED_SHA256" && test -n "$EXPECTED_DATA_HASH"
 actual_sha256=$(sha256sum build/release/tranfr-lock | cut -d' ' -f1)
 actual_data_hash=$(python3 -c "import hashlib,sys; print('0x'+hashlib.blake2b(open(sys.argv[1],'rb').read(), digest_size=32, person=b'ckb-default-hash').hexdigest())" build/release/tranfr-lock)
 echo "sha256:    $actual_sha256 (expected $EXPECTED_SHA256)"

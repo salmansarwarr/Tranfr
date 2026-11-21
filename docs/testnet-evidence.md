@@ -73,8 +73,8 @@ is in the v2.1 section below.
 > `0xb4171af7…`), which GitHub CI could not reproduce byte-for-byte
 > (`docs/evidence/tranfr-lock-reproducible-build-95c71589.txt`). Kept as history.
 
-Run on CKB testnet (Pudge) on 2026-11-21 against the current deployment
-(`docs/deployment.md`):
+Run on CKB testnet (Pudge) on 2026-11-21 against the deployment as it was
+then (step 2 of "How this cell got here" in `docs/deployment.md`):
 
 | Field | Value |
 |---|---|
@@ -85,7 +85,7 @@ Run on CKB testnet (Pudge) on 2026-11-21 against the current deployment
 
 The contract source is unchanged from the v2.1 run below; this binary was
 redeployed because v2.1's could not be reproduced from a clean build
-(`docs/evidence/tranfr-lock-reproducible-build.txt`). This run checks the
+(`docs/evidence/tranfr-lock-reproducible-build-95c71589.txt`). This run checks the
 redeployed binary end to end.
 
 **Fresh role addresses.** Unlike every earlier run, the owner and recipient
@@ -138,7 +138,8 @@ contract source, is in the v2.1 section below.
 
 ## v2.1 run: cross-lock-group refund fix, issue #1 (superseded — binary not reproducible)
 
-> Same contract source as the current run above, but against the earlier
+> Same contract source as the superseded reproducible-build run above (not
+> the current v2.2 run, which adds the plain-refund rule), against the earlier
 > deployment (`code_hash 0xc1f89f48…`), whose binary couldn't be rebuilt
 > byte-for-byte from a clean tree (`docs/deployment.md`). Kept as history.
 

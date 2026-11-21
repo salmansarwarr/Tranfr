@@ -37,13 +37,14 @@ How this cell got here, in order (all 2026-11-21):
 
 1. Type ID code cell first created in tx
    `0x6e4ef1ecfb4ef2f051d3c440385b63e5485aa31c15f2517c009b77a6faa3194a`
-   holding a `cargo clean` build of the same source (41360 bytes, data hash
+   holding a `cargo clean` build of the v2.1 source — before the plain-refund
+   rule (41360 bytes, data hash
    `0xa25379ce0671a8032315fc8e8b63fbca783166c95cef7c5ef633a26ad9c36368`).
    That build was clean but still embedded this machine's file paths, so it
    still wasn't reproducible elsewhere (`docs/evidence/tranfr-lock-rebuild-6e44d3c.txt`).
 2. Upgraded in place (Type ID, same `code_hash`) in tx
    `0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06` to a
-   path-remapped build of the same source (40848 bytes, sha256
+   path-remapped build of that same v2.1 source (40848 bytes, sha256
    `95c71589…6e8f`, data hash `0xb4171af7…5493`). No Tranfr cells had been
    created against step 1's binary. That build matched itself in two local
    environments but not GitHub CI, whose first run built different bytes

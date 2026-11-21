@@ -20,8 +20,12 @@ Binary
 Supersedes docs/evidence/tranfr-lock-reproducible-build-95c71589.txt (the
 previous binary, before the typed-owner-refund fix).
 
-Three independent builds of the same commit, same bytes
--------------------------------------------------------
+Three builds of the same commit, same bytes
+-------------------------------------------
+
+Only build 1 ran on a separate machine (a GitHub-hosted runner); builds 2 and
+3 ran on the development machine, 2 inside a clean container. None was done
+by a third party.
 
 1. GitHub Actions, contract job, ubuntu-22.04 runner — PASSED, hash check included.
    Run:  https://github.com/salmansarwarr/Tranfr/actions/runs/44902774047

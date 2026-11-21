@@ -107,6 +107,8 @@ function updateDeploymentDocs(params: {
   hashType: string;
   dataHash: string;
   size: number;
+  sha256: string;
+  capacity: bigint;
 }) {
   const docPath = path.resolve("docs/deployment.md");
   if (!fs.existsSync(docPath)) return;
@@ -130,6 +132,14 @@ function updateDeploymentDocs(params: {
     .replace(
       /\| Binary Data Hash \(`data_hash`\) \| .*/,
       `| Binary Data Hash (\`data_hash\`) | \`${params.dataHash}\` |`
+    )
+    .replace(
+      /\| Cell Capacity \| .*/,
+      `| Cell Capacity | ${(params.capacity / 100_000_000n).toLocaleString("en-US")} CKB (\`${params.capacity}\` Shannons) |`
+    )
+    .replace(
+      /\| Binary size \/ sha256 \| .*/,
+      `| Binary size / sha256 | ${params.size} bytes / \`${params.sha256}\` |`
     )
     .replace(
       /\| Explorer Link \| .*/,
@@ -442,6 +452,8 @@ async function main() {
       hashType: "type",
       dataHash,
       size: binary.length,
+      sha256: sha256Hash,
+      capacity: requiredCapacity,
     });
   }
 }
