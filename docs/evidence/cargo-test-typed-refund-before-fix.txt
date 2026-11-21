@@ -1,0 +1,56 @@
+Typed owner refund — proof the unfixed lock accepts it
+======================================================
+Date: 2026-11-21
+Binary under test: build/release/tranfr-lock built from commit 1dc72f0 (contract without the fix)
+  sha256 44a2d7176868aa41fdfd329c94fd28c37295eea9f64213ec6bb9048029034114
+  (byte-identical to the binary GitHub Actions built for 1dc72f0, run 44890625139)
+Tests: the three new cases in tests/src/tests.rs, which expect ERR_TYPED_OWNER_REFUND (11).
+Each one FAILS here with unwrap_err() on an Ok value: the transaction paying the owner's
+refund into a typed cell verified successfully against the unfixed lock.
+
+$ cargo test -p tests typed_owner_refund; cargo test -p tests one_typed_anchor
+
+running 2 tests
+test tests::recipient_typed_claim_with_typed_owner_refund_fails ... FAILED
+test tests::recipient_typed_owner_refund_at_anchor_is_not_excused_by_a_plain_one_elsewhere ... FAILED
+
+failures:
+
+---- tests::recipient_typed_claim_with_typed_owner_refund_fails stdout ----
+
+thread 'tests::recipient_typed_claim_with_typed_owner_refund_fails' (397913) panicked at tests/src/tests.rs:509:46:
+called `Result::unwrap_err()` on an `Ok` value: 35104
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::recipient_typed_owner_refund_at_anchor_is_not_excused_by_a_plain_one_elsewhere stdout ----
+
+thread 'tests::recipient_typed_owner_refund_at_anchor_is_not_excused_by_a_plain_one_elsewhere' (397914) panicked at tests/src/tests.rs:535:46:
+called `Result::unwrap_err()` on an `Ok` value: 35104
+
+
+failures:
+    tests::recipient_typed_claim_with_typed_owner_refund_fails
+    tests::recipient_typed_owner_refund_at_anchor_is_not_excused_by_a_plain_one_elsewhere
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p tests --lib`
+
+running 1 test
+test tests::two_recipient_groups_one_typed_anchor_rejects_the_transaction ... FAILED
+
+failures:
+
+---- tests::two_recipient_groups_one_typed_anchor_rejects_the_transaction stdout ----
+
+thread 'tests::two_recipient_groups_one_typed_anchor_rejects_the_transaction' (397929) panicked at tests/src/tests.rs:1075:46:
+called `Result::unwrap_err()` on an `Ok` value: 76093
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::two_recipient_groups_one_typed_anchor_rejects_the_transaction
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p tests --lib`

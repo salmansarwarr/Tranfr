@@ -1,56 +1,66 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+cargo test --workspace — full output
+====================================
+Date: 2026-11-21
+Source: commit 1dc72f0 plus the uncommitted typed-owner-refund fix (ERR_TYPED_OWNER_REFUND = 11)
+Binary under test: build/release/tranfr-lock, clean build, sha256 81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6
+
+$ cargo test --workspace
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
      Running unittests src/lib.rs (target/debug/deps/since_cmp-1b63e6dad8f20812)
 
 running 11 tests
 test tests::epoch_cmp_by_epoch_number_alone ... ok
-test tests::epoch_cmp_raw_port_does_not_normalize_zero_over_zero_by_itself ... ok
-test tests::epoch_cmp_same_epoch_different_denominators_unequal_ratio ... ok
-test tests::epoch_cmp_same_epoch_different_denominators_equal_ratio ... ok
-test tests::recipient_path_accepts_valid_absolute_epoch_fraction_past_deadline ... ok
 test tests::recipient_path_rejects_degenerate_zero_length_early_claim ... ok
+test tests::recipient_path_accepts_valid_absolute_epoch_fraction_past_deadline ... ok
+test tests::epoch_cmp_same_epoch_different_denominators_equal_ratio ... ok
 test tests::recipient_path_rejects_relative_flag_even_if_numerically_far_enough ... ok
+test tests::epoch_cmp_raw_port_does_not_normalize_zero_over_zero_by_itself ... ok
 test tests::recipient_path_rejects_wrong_metric_on_either_side ... ok
-test tests::since_value_satisfied_epoch_fraction_boundary_inclusive ... ok
-test tests::since_value_satisfied_requires_matching_flags ... ok
+test tests::epoch_cmp_same_epoch_different_denominators_unequal_ratio ... ok
 test tests::since_value_satisfied_non_fraction_metric_uses_plain_integer_compare ... ok
+test tests::since_value_satisfied_requires_matching_flags ... ok
+test tests::since_value_satisfied_epoch_fraction_boundary_inclusive ... ok
 
 test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/lib.rs (target/debug/deps/tests-3157a4228fa21f37)
 
-running 30 tests
+running 33 tests
 test composition::vendored_binaries_match_the_deployed_cells ... ok
 test composition::owner_access_before_and_after_the_deadline ... ok
 test composition::swapped_roles_recipient_takes_the_ckb_after_the_deadline ... ok
 test tests::mixed_owner_and_recipient_paths_across_groups_do_not_interfere ... ok
-test tests::recipient_plain_claim_unaffected_by_refund_rule ... ok
-test tests::recipient_mixed_inputs_refund_only_the_typed_part ... ok
-test composition::owner_is_locked_out_for_six_epochs_after_each_create_or_renew ... ok
-test composition::recipient_allowed_at_and_after_the_deadline ... ok
-test composition::swapped_roles_owner_reclaim_is_blocked_by_cheque_rule ... ok
-test tests::recipient_multiple_typed_inputs_sum_into_one_positional_output ... ok
 test composition::recipient_blocked_before_the_deadline ... ok
-test composition::recipient_claim_to_the_recipient_is_blocked_by_cheque_rule ... ok
-test tests::recipient_typed_claim_anchor_index_past_last_output_fails ... ok
+test composition::swapped_roles_owner_reclaim_is_blocked_by_cheque_rule ... ok
+test composition::owner_is_locked_out_for_six_epochs_after_each_create_or_renew ... ok
+test tests::recipient_plain_claim_unaffected_by_refund_rule ... ok
+test composition::recipient_allowed_at_and_after_the_deadline ... ok
+test tests::recipient_mixed_inputs_refund_only_the_typed_part ... ok
 test tests::recipient_typed_claim_anchor_output_belongs_to_someone_else_fails ... ok
+test tests::recipient_typed_claim_anchor_index_past_last_output_fails ... ok
 test tests::recipient_typed_claim_with_exact_refund_passes ... ok
-test tests::recipient_typed_claim_with_underpaid_refund_fails ... ok
+test composition::recipient_claim_to_the_recipient_is_blocked_by_cheque_rule ... ok
 test tests::recipient_typed_claim_with_no_refund_fails ... ok
-test tests::test_match_on_only_first_19_bytes_fails ... ok
-test tests::test_prefix_differing_in_last_byte_fails ... ok
+test tests::recipient_typed_claim_with_typed_owner_refund_fails ... ok
+test tests::recipient_multiple_typed_inputs_sum_into_one_positional_output ... ok
 test tests::test_owner_fails_without_owner_locked_input ... ok
-test tests::test_owner_succeeds_with_owner_locked_input_before_and_after_deadline ... ok
+test tests::recipient_typed_claim_with_underpaid_refund_fails ... ok
+test tests::recipient_typed_owner_refund_at_anchor_is_not_excused_by_a_plain_one_elsewhere ... ok
+test tests::test_match_on_only_first_19_bytes_fails ... ok
 test tests::test_owner_locked_input_alone_does_not_require_recipient_gates ... ok
 test tests::test_recipient_fails_with_no_recipient_locked_input ... ok
+test tests::test_prefix_differing_in_last_byte_fails ... ok
 test tests::test_recipient_locked_input_alone_does_not_grant_owner_path ... ok
+test tests::test_owner_succeeds_with_owner_locked_input_before_and_after_deadline ... ok
+test tests::test_recipient_passes_at_deadline_with_recipient_locked_input ... ok
+test tests::test_reject_invalid_args_length ... ok
 test tests::test_recipient_fails_with_mixed_maturity_group ... ok
+test tests::two_recipient_groups_one_typed_anchor_rejects_the_transaction ... ok
 test tests::test_recipient_fails_before_deadline_and_at_deadline_minus_one ... ok
 test tests::two_recipient_groups_with_different_owners_refund_independently ... ok
 test tests::two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund ... ok
-test tests::test_recipient_passes_at_deadline_with_recipient_locked_input ... ok
-test tests::test_reject_invalid_args_length ... ok
 
-test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
 
      Running unittests src/lib.rs (target/debug/deps/tranfr_lock-09656269e4cc2f27)
 
@@ -62,9 +72,9 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 4 tests
 test tests::recipient_since_gate ... ok
-test tests::test_parse_tranfr_args_invalid_len ... ok
 test tests::test_parse_tranfr_args_valid ... ok
 test tests::test_cross_language_golden_vectors_args ... ok
+test tests::test_parse_tranfr_args_invalid_len ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 

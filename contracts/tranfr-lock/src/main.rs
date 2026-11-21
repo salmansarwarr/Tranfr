@@ -62,9 +62,9 @@ pub const ERR_LOAD_SCRIPT: i8 = 5;
 /// Failed to load an input's `since` field.
 pub const ERR_LOAD_SINCE: i8 = 6;
 /// RECIPIENT path: the cell carries a type script (e.g. a UDT), so its
-/// capacity must be refunded to the owner, but the outputs locked to the
-/// owner prefix do not total at least the summed capacity of the typed
-/// inputs in the group.
+/// capacity must be refunded to the owner, but the output at this group's
+/// anchor position isn't locked to the owner prefix or carries less than
+/// the summed capacity of the typed inputs in the group.
 pub const ERR_INSUFFICIENT_OWNER_REFUND: i8 = 7;
 /// Failed to load a cell's capacity, type hash, or lock hash.
 pub const ERR_LOAD_CELL: i8 = 8;
@@ -73,6 +73,10 @@ pub const ERR_OVERFLOW: i8 = 9;
 /// Failed to find this script's own group among the transaction's inputs
 /// (should be unreachable: a running script always has at least one input).
 pub const ERR_LOAD_GROUP: i8 = 10;
+/// RECIPIENT path: the anchor output is locked to the owner but carries a type
+/// script. The refund must be plain CKB: a type script chosen by the claimer
+/// could make the refunded capacity unspendable for the owner.
+pub const ERR_TYPED_OWNER_REFUND: i8 = 11;
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
@@ -266,6 +270,12 @@ fn verify_recipient_refund(args: &TranfrArgs) -> Result<(), i8> {
     let refund_index = own_group_first_input_index()?;
     let owner_refund = match load_cell_lock_hash(refund_index, Source::Output) {
         Ok(lock_hash) if &lock_hash[0..LOCK_HASH_PREFIX_LEN] == &args.owner_prefix => {
+            // The refund must be plain CKB the owner can freely spend.
+            match load_cell_type_hash(refund_index, Source::Output) {
+                Ok(None) => {}
+                Ok(Some(_)) => return Err(ERR_TYPED_OWNER_REFUND),
+                Err(_) => return Err(ERR_LOAD_CELL),
+            }
             load_cell_capacity(refund_index, Source::Output).map_err(|_| ERR_LOAD_CELL)? as u128
         }
         Ok(_) => 0,

@@ -14,6 +14,7 @@ const ERR_NO_AUTHORIZING_INPUT: i8 = 2;
 const ERR_RELATIVE_SINCE: i8 = 3;
 const ERR_SINCE_NOT_ELIGIBLE: i8 = 4;
 const ERR_INSUFFICIENT_OWNER_REFUND: i8 = 7;
+const ERR_TYPED_OWNER_REFUND: i8 = 11;
 
 fn assert_error_code(err: &Error, expected_code: i8) {
     let err_str = err.to_string();
@@ -482,6 +483,59 @@ fn recipient_typed_claim_with_exact_refund_passes() {
 }
 
 #[test]
+fn recipient_typed_claim_with_typed_owner_refund_fails() {
+    // The anchor output is locked to the owner and carries enough capacity,
+    // but it has a type script. The claimer chose that script, so it could
+    // make the "refunded" CKB unspendable for the owner; the refund has to be
+    // plain CKB.
+    let mut context = Context::default();
+    let owner = wallet_lock(&mut context, b"owner");
+    let recipient = wallet_lock(&mut context, b"recipient");
+    let (owner_prefix, recipient_prefix) = (prefix_of(&owner), prefix_of(&recipient));
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+    let args = args_for(&owner_prefix, &recipient_prefix, deadline);
+
+    let tx = build_tx(
+        &mut context,
+        args,
+        &[TranfrInput { since: mature, typed: true, capacity: 300 }],
+        &[recipient.clone()],
+        &[
+            TxOutput { lock: owner, typed: true, capacity: 300, data: Bytes::new() },
+            TxOutput { lock: recipient, typed: true, capacity: 142, data: token(1) },
+        ],
+    );
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_TYPED_OWNER_REFUND);
+}
+
+#[test]
+fn recipient_typed_owner_refund_at_anchor_is_not_excused_by_a_plain_one_elsewhere() {
+    // Only the anchor counts (issue #1): a plain owner refund at another index
+    // doesn't make up for a typed one at the anchor.
+    let mut context = Context::default();
+    let owner = wallet_lock(&mut context, b"owner");
+    let recipient = wallet_lock(&mut context, b"recipient");
+    let (owner_prefix, recipient_prefix) = (prefix_of(&owner), prefix_of(&recipient));
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+    let args = args_for(&owner_prefix, &recipient_prefix, deadline);
+
+    let tx = build_tx(
+        &mut context,
+        args,
+        &[TranfrInput { since: mature, typed: true, capacity: 300 }],
+        &[recipient.clone()],
+        &[
+            TxOutput { lock: owner.clone(), typed: true, capacity: 300, data: Bytes::new() },
+            plain_output(owner, 300),
+            TxOutput { lock: recipient, typed: true, capacity: 142, data: token(1) },
+        ],
+    );
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_TYPED_OWNER_REFUND);
+}
+
+#[test]
 fn recipient_mixed_inputs_refund_only_the_typed_part() {
     // One typed input (300) and one plain input (500) in the group. Only the
     // typed 300 must go to the owner; the plain 500 is the recipient's.
@@ -939,6 +993,88 @@ fn two_recipient_groups_with_different_owners_refund_independently() {
         .output_data(token(2).pack());
     let tx = context.complete_tx(builder.build());
     assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
+}
+
+#[test]
+fn two_recipient_groups_one_typed_anchor_rejects_the_transaction() {
+    // Two groups with different owners, each refunded at its own anchor with
+    // enough capacity. Group A's refund is plain, group B's carries a type
+    // script, so B's check fails and so does the transaction; with B's refund
+    // made plain the same transaction passes.
+    let mut context = Context::default();
+    let owner_a = wallet_lock(&mut context, b"owner-a");
+    let owner_b = wallet_lock(&mut context, b"owner-b");
+    let recipient_a = wallet_lock(&mut context, b"recipient-a");
+    let recipient_b = wallet_lock(&mut context, b"recipient-b");
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+
+    let lock_out_point = context.deploy_cell_by_name("tranfr-lock");
+    let lock_a = context
+        .build_script(&lock_out_point, args_for(&prefix_of(&owner_a), &prefix_of(&recipient_a), deadline))
+        .expect("script a");
+    let lock_b = context
+        .build_script(&lock_out_point, args_for(&prefix_of(&owner_b), &prefix_of(&recipient_b), deadline))
+        .expect("script b");
+    let always = context.deploy_cell(ALWAYS_SUCCESS.clone());
+    let type_script = context
+        .build_script(&always, Bytes::from_static(b"udt"))
+        .expect("type script");
+
+    let mut typed_input = |lock: &Script, capacity: u64| {
+        let co = CellOutput::new_builder()
+            .capacity(capacity)
+            .lock(lock.clone())
+            .type_(Some(type_script.clone()).pack())
+            .build();
+        context.create_cell(co, Bytes::new())
+    };
+    let input_a = typed_input(&lock_a, 300);
+    let input_b = typed_input(&lock_b, 400);
+    let extra_a = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_a.clone()).build(),
+        Bytes::new(),
+    );
+    let extra_b = context.create_cell(
+        CellOutput::new_builder().capacity(1000u64).lock(recipient_b.clone()).build(),
+        Bytes::new(),
+    );
+
+    let build = |context: &mut Context, b_refund_typed: bool| {
+        let mut b_refund = CellOutput::new_builder().capacity(400u64).lock(owner_b.clone());
+        if b_refund_typed {
+            b_refund = b_refund.type_(Some(type_script.clone()).pack());
+        }
+        let since_input = |out_point: OutPoint| {
+            CellInput::new_builder().previous_output(out_point).since(Pack::<Uint64>::pack(&mature)).build()
+        };
+        let token_out = |lock: &Script| {
+            CellOutput::new_builder()
+                .capacity(142u64)
+                .lock(lock.clone())
+                .type_(Some(type_script.clone()).pack())
+                .build()
+        };
+        let builder = TransactionBuilder::default()
+            .input(since_input(input_a.clone()))
+            .input(since_input(input_b.clone()))
+            .input(CellInput::new_builder().previous_output(extra_a.clone()).build())
+            .input(CellInput::new_builder().previous_output(extra_b.clone()).build())
+            .output(CellOutput::new_builder().capacity(300u64).lock(owner_a.clone()).build())
+            .output_data(Bytes::new().pack())
+            .output(b_refund.build())
+            .output_data(Bytes::new().pack())
+            .output(token_out(&recipient_a))
+            .output_data(token(1).pack())
+            .output(token_out(&recipient_b))
+            .output_data(token(2).pack());
+        context.complete_tx(builder.build())
+    };
+
+    let tx = build(&mut context, true);
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_TYPED_OWNER_REFUND);
+    let tx = build(&mut context, false);
+    verify(&context, &tx).expect("with both refunds plain the same transaction passes");
 }
 
 #[test]

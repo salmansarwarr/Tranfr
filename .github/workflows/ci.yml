@@ -54,8 +54,8 @@ jobs:
       # (personalization "ckb-default-hash"), which is what the chain records.
       - name: Verify artifact matches the deployed binary
         env:
-          EXPECTED_SHA256: 95c715892d1932c7b7bde737e775bf748494380991de8b5cb1b792ecdc036e8f
-          EXPECTED_DATA_HASH: "0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493"
+          EXPECTED_SHA256: 81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6
+          EXPECTED_DATA_HASH: "0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd"
         run: |
           actual_sha256=$(sha256sum build/release/tranfr-lock | cut -d' ' -f1)
           actual_data_hash=$(python3 -c "import hashlib,sys; print('0x'+hashlib.blake2b(open(sys.argv[1],'rb').read(), digest_size=32, person=b'ckb-default-hash').hexdigest())" build/release/tranfr-lock)

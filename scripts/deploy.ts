@@ -13,9 +13,9 @@ const EXPECTED_BINARY_PATH = "build/release/tranfr-lock";
 // binaries embedded those paths in panic-location strings and could not be
 // reproduced on any other machine. docs/deployment.md lists every superseded
 // value and docs/evidence/ has the clean-build records.
-const EXPECTED_SIZE = 40848;
-const EXPECTED_SHA256 = "95c715892d1932c7b7bde737e775bf748494380991de8b5cb1b792ecdc036e8f";
-const EXPECTED_DATA_HASH = "0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493";
+const EXPECTED_SIZE = 40856;
+const EXPECTED_SHA256 = "81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6";
+const EXPECTED_DATA_HASH = "0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd";
 
 interface CliOptions {
   binaryPath: string;

@@ -19,10 +19,16 @@ CUSTOM_RUSTFLAGS := -C debug-assertions
 # fixed prefixes makes the binary independent of where it was built.
 CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)
 RUST_SYSROOT := $(shell rustc --print sysroot)
-# rustc applies the LAST matching remap, so the broad checkout root goes
-# first: if CARGO_HOME or the sysroot live inside the checkout (common in
-# containers), their more specific mappings still win.
-REPRO_RUSTFLAGS := --remap-path-prefix=$(TOP)=/tranfr --remap-path-prefix=$(CARGO_HOME_DIR)=/cargo --remap-path-prefix=$(RUST_SYSROOT)=/rustc
+# Standard-library paths need one more step. Without the rust-src component
+# (as on a fresh CI runner) rustc embeds them as /rustc/<commit-hash>/library/…;
+# with rust-src installed it rewrites them to the real copy under the sysroot.
+# Mapping that copy back to /rustc/<commit-hash> makes both cases identical.
+RUST_SRC_DIR := $(RUST_SYSROOT)/lib/rustlib/src/rust
+RUSTC_COMMIT := $(shell rustc -vV | sed -n 's/^commit-hash: //p')
+# rustc applies the LAST matching remap, so broader prefixes go first: if
+# CARGO_HOME or the sysroot live inside the checkout (common in containers),
+# their more specific mappings still win, and rust-src beats the sysroot.
+REPRO_RUSTFLAGS := --remap-path-prefix=$(TOP)=/tranfr --remap-path-prefix=$(CARGO_HOME_DIR)=/cargo --remap-path-prefix=$(RUST_SYSROOT)=/rustc --remap-path-prefix=$(RUST_SRC_DIR)=/rustc/$(RUSTC_COMMIT)
 # RUSTFLAGS that are less likely to be tweaked by developers. Most likely
 # one would want to keep the default values here.
 FULL_RUSTFLAGS := -C target-feature=+zba,+zbb,+zbc,+zbs -C passes=lower-atomic $(REPRO_RUSTFLAGS) $(CUSTOM_RUSTFLAGS)
