@@ -1,103 +1,88 @@
 Reproducible build record — tranfr-lock contract binary (current deployment)
 ==============================================================================
 
+Commit:    862e200ef1b8acaa195b407074ea2e996b5b30c1
+           (typed-owner-refund fix, ERR_TYPED_OWNER_REFUND = 11, plus the
+           rust-src path remap in contracts/tranfr-lock/Makefile)
 Date:      2026-11-21
-Source:    commit 6e44d3cbaaa3d6ea6c2370dbee47b777152d0e87 plus the path-remapping
-           change to contracts/tranfr-lock/Makefile (REPRO_RUSTFLAGS), which was
-           uncommitted when these builds ran and lands in the commit after
-           6e44d3c. No other contract, reference/ or Cargo.lock change.
-Toolchain: rustc 1.98.1 (48a229cea 2026-09-01), cargo 1.98.1 (797e8a9bc 2026-08-05)
+Toolchain: rustc 1.98.1 (commit-hash 48a229ceaefd4985c50990b14116b6d856af0985)
 Target:    riscv64imac-unknown-none-elf
 C tools:   clang-14 / llvm-ar-14 / llvm-objcopy-14 (Ubuntu 14.0.0-1ubuntu1.1)
 
-Supersedes docs/evidence/tranfr-lock-rebuild-f6ae9f9.txt (not a clean build
-at all) and docs/evidence/tranfr-lock-rebuild-6e44d3c.txt (clean, but the
-binary still embedded this machine's paths).
+Binary
+------
 
-Why earlier builds weren't reproducible
----------------------------------------
+    size        40856 bytes
+    sha256      81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6
+    data hash   0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd
+    absolute build paths embedded: 0
 
-The stripped binary contained 16 absolute paths in panic-location strings,
-for example:
+Supersedes docs/evidence/tranfr-lock-reproducible-build-95c71589.txt (the
+previous binary, before the typed-owner-refund fix).
 
-    /home/salman/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bytes-1.12.1/src/lib.rs
-    /home/salman/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs
+Three independent builds of the same commit, same bytes
+-------------------------------------------------------
 
-These depend on the builder's home directory, CARGO_HOME, and the rustup
-toolchain directory name ("stable-x86_64-..." locally; "1.98.1-x86_64-..."
-when installed by version, as in CI). Any of those differing changes the
-bytes. The Makefile now passes --remap-path-prefix for CARGO_HOME, the rustc
-sysroot and the checkout root, mapping them to /cargo, /rustc and /tranfr.
+1. GitHub Actions, contract job, ubuntu-22.04 runner — PASSED, hash check included.
+   Run:  https://github.com/salmansarwarr/Tranfr/actions/runs/44902774047
+   Log:  docs/evidence/ci-contract-job-862e200.txt
+   Toolchain via dtolnay/rust-toolchain@1.98.1 (minimal profile: no rust-src),
+   no target/ cache, CLANG=clang-14. Its uploaded artifact was downloaded and
+   is byte-identical to builds 2 and 3.
 
-Build A — development machine, normal layout
---------------------------------------------
+2. Clean ubuntu:22.04 container on the development machine, from
+   `git archive 862e200` (nothing outside the commit present).
+   Image: ubuntu@sha256:f64b2ffc2f10ab8f8505aa56b2664bd846cbb9df87c7e2532e30f7667021c0e6
+   Script: docs/evidence/ci-contract-job-container.sh (the CI job's steps:
+   apt clang-14/llvm-14, rustup 1.98.1 minimal profile, same make command,
+   same hash check, cargo test --workspace)
+   Log:  docs/evidence/container-ubuntu-22.04-ci-contract-job-862e200.txt
+   Result: hash check PASS, 48 Rust tests passed.
 
-    checkout:   /home/salman/Documents/GitHub/Tranfr
-    HOME:       /home/salman
-    CARGO_HOME: /home/salman/.cargo
-    toolchain:  ~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu
+3. Development machine, normal layout (rust-src installed, toolchain directory
+   "stable-x86_64-unknown-linux-gnu", HOME /home/salman):
+       cargo clean
+       mkdir -p build/release
+       CLANG=clang-14 BUILD_DIR=build/release make -e -C contracts/tranfr-lock build
 
-    $ cargo clean
-         Removed 247 files, 202.5MiB total
-    $ mkdir -p build/release
-    $ CLANG=clang-14 BUILD_DIR=build/release make -e -C contracts/tranfr-lock build
-       Compiling proc-macro2 v1.0.107
-       ... (every dependency recompiled) ...
-       Compiling tranfr-lock v0.1.0
-        Finished `release` profile [optimized + debuginfo] target(s) in 31.01s
+Build 3 differs from 1 and 2 in exactly the ways that broke the previous
+record: rust-src present vs. absent, and different home, CARGO_HOME, checkout
+path and toolchain directory name. All three produced the bytes above.
 
-    size        40848 bytes
-    sha256      95c715892d1932c7b7bde737e775bf748494380991de8b5cb1b792ecdc036e8f
-    data hash   0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493
-    $ strings -n 6 build/release/tranfr-lock | grep -c /home
-    0
+What was wrong before, and what fixed it
+----------------------------------------
 
-(Run twice from clean — 40.9s and 31.0s — with identical output.)
+The first GitHub run (commit 1dc72f0) built 44a2d717…, not the 95c71589…
+deployed at the time. Comparing CI's artifact with the local build showed the
+only differences were standard-library paths in panic-location strings:
 
-Build B — separate environment, every path-dependent input changed
-------------------------------------------------------------------
+    CI (no rust-src):  /rustc/48a229ceaefd4985c50990b14116b6d856af0985/library/core/src/ptr/mod.rs
+    local (rust-src):  /rustc/lib/rustlib/src/rust/library/core/src/ptr/mod.rs
 
-    checkout:   <scratch>/rebuild2/work/checkout-elsewhere   (rsync copy, no target/)
-    HOME:       <scratch>/rebuild2/home                      (empty)
-    CARGO_HOME: <scratch>/rebuild2/cargo                     (fresh; registry copied in)
-    toolchain:  <scratch>/rebuild2/1.98.1-x86_64-unknown-linux-gnu
-                (copy of the same rustc 1.98.1, under the directory name CI uses,
-                 put first on PATH; rustup's proxy not used)
-    environment: env -i, CARGO_NET_OFFLINE=true
+With rust-src installed, rustc rewrites its canonical /rustc/<commit-hash>
+paths to the local copy, which the earlier remap then turned into a different
+string. The Makefile now maps the local rust-src directory back to
+/rustc/<commit-hash>. After that change a local build was byte-identical to
+CI's 1dc72f0 artifact, before any other change was made.
 
-    $ env -i PATH=<toolchain>/bin:/usr/bin:/bin HOME=... CARGO_HOME=... \
-        CARGO_NET_OFFLINE=true BUILD_DIR=build/release \
-        make -e -C contracts/tranfr-lock build
-        Finished `release` profile [optimized + debuginfo] target(s) in 40.00s
+On-chain
+--------
 
-    size        40848 bytes
-    sha256      95c715892d1932c7b7bde737e775bf748494380991de8b5cb1b792ecdc036e8f
-    absolute paths in binary: 0
+The Type ID code cell was upgraded in place to CI's own artifact
+(scripts/deploy.ts --upgrade --binary <downloaded CI artifact>):
 
-Result: A and B are byte-identical.
-
-What this does NOT cover
-------------------------
-
-- Both builds ran on the same physical machine with the same clang-14
-  install. A different clang-14 build, or a different OS image, is not
-  covered here. The CI contract job (ubuntu-22.04, CLANG=clang-14, no target/
-  cache) rebuilds on every push and fails if the hash differs; its first
-  passing run is the cross-machine check, and it hasn't run yet because
-  these changes weren't pushed when this was written.
-
-On-chain comparison
--------------------
-
-This binary was written into the existing Type ID code cell by an in-place
-upgrade (scripts/deploy.ts --upgrade), tx
-0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06, output 0.
-code_hash (unchanged): 0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080
+    tx          0xdcd67ea1d20bd96340a6d11e6082904320ede1f962f947a525df6ab3528ca4be, output 0
+    code_hash   0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080 (unchanged)
+    capacity    40982 CKB
 
 Read back from the chain after the upgrade:
 
-    live:                          true
-    type hash (code_hash):         0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080
-    on-chain data hash:            0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493
-    on-chain data bytes:           40848
-    byte-identical to local build: true
+    live:                        true
+    type hash (code_hash):       0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080
+    on-chain data hash:          0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd
+    on-chain bytes == CI artifact: true
+    previous cell dep (0x36a799b1…a6c06:0) live: false
+
+No live Tranfr cells existed under this code_hash at upgrade time (indexer
+prefix search on the lock: 0 cells), so the rule change applied to no
+existing funds.

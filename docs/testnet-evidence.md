@@ -1,12 +1,77 @@
 # Testnet evidence: full lifecycle
 
-> **Current evidence: the reproducible-build run below.** Same contract
-> source as the v2.1 run after it, against the reproducibly built
-> redeployment. The runs after it are kept as a historical record (v2.1's
-> non-reproducible binary, the pre-fix v2 deployment, then v1's
-> signature-verifying lock) and no longer describe the deployed contract.
+> **Current evidence: the v2.2 run below** (typed-claim refund must be plain
+> CKB; binary verified by CI). Every run after it is kept as a historical
+> record and no longer describes the deployed contract.
 
-## Reproducible-build run: v2.1 source, fresh role addresses (current)
+## v2.2 run: plain-refund rule, CI-verified binary, fresh role addresses (current)
+
+Run on CKB testnet (Pudge) on 2026-11-21, after the in-place Type ID upgrade
+to the v2.2 binary (`docs/deployment.md`):
+
+| Field | Value |
+|---|---|
+| `code_hash` (Type ID) | `0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080`, `hash_type = type` |
+| Cell dep | `0xdcd67ea1d20bd96340a6d11e6082904320ede1f962f947a525df6ab3528ca4be` index `0` |
+| Binary data hash | `0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd` |
+| Binary sha256 / size | `81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6` / 40856 bytes |
+| Source | commit `862e200`; the code cell holds GitHub Actions' own artifact from [run 44902774047](https://github.com/salmansarwarr/Tranfr/actions/runs/44902774047) |
+
+**Fresh role addresses.** New owner and recipient keys, generated for this run
+and confirmed at 0 CKB beforehand (not the previous run's keys). The first
+step funds each with one 200 CKB cell. Driven by `scripts/testnet-lifecycle.ts`
+(`start`, then `udt`, then `finish`, sequentially); no retries or resumes.
+
+| Role | Address |
+|---|---|
+| Owner | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqwgcet8q4989aj04s50dguxd99cv36y76gtpdgdx` |
+| Recipient | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsq0d9wqa7fa28wn4l6a5j8t0w4pnuexhqucp04aut` |
+| Funder | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvap25ph43qd3f7yxtgmmqwa343hgj2mpsh6ct9r` |
+
+### Plain lifecycle (`start` + `finish`)
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund owner and recipient | [`0x21b82fdd…3b1b82c9`](https://pudge.explorer.nervos.org/transaction/0x21b82fdd3c1625fedfb9199e7673b667b7dbe3618f9d3aabcdcac0c93b1b82c9) | 23136502 | 14231+1050/1800 | 200 CKB to each fresh role address |
+| Create A | [`0x2d4c16e1…5382a961`](https://pudge.explorer.nervos.org/transaction/0x2d4c16e11d3adce00b4519b59e3ce7893111cce972ea2b622e99c33d5382a961) | 23136505 | 14231+1053/1800 | 200 CKB, deadline 14232+7/12 |
+| Create B | [`0x5bb4eb53…5d5c5463`](https://pudge.explorer.nervos.org/transaction/0x5bb4eb53341d0a9c11893b9489d5eaaed62558a9a16b27cef707df765d5c5463) | 23136508 | 14231+1056/1800 | 200 CKB, deadline 14232+117/200 |
+| Create C | [`0xfa545c91…c47d87e1`](https://pudge.explorer.nervos.org/transaction/0xfa545c9124dac08352064a457f758393b17333d3e2607d4205b64f24c47d87e1) | 23136511 | 14231+1059/1800 | 200 CKB, deadline 14232+44/75 |
+| Renew A (extend) | [`0xe32edb31…8b03cd8a`](https://pudge.explorer.nervos.org/transaction/0xe32edb313fcdb4b1d56e53dc8831fef65b2b360ab3eab047cb8807fb8b03cd8a) | 23136514 | 14231+1062/1800 | deadline 14232+7/12 → 14232+353/600 |
+| Owner reclaim C (before deadline) | [`0x51a1b7e4…fd4ca39c`](https://pudge.explorer.nervos.org/transaction/0x51a1b7e4b72a15ca7b9ab6b58a23bb4fa88685eeded8bb7f6371b3a9fd4ca39c) | 23136518 | 14231+1066/1800 | 200 CKB to owner; owner path unconditional |
+| Early claim A, via SDK | — | — | — | refused client-side: *"Recovery is not yet eligible: the embedded deadline has not passed"* |
+| Early claim A, SDK check bypassed, sent to node | — | — | — | rejected by the node: `Immature(Inputs[0]): the transaction is immature because of the since requirement` |
+| Recipient claim A (at/after deadline) | [`0x9b88215d…8c3bf63d`](https://pudge.explorer.nervos.org/transaction/0x9b88215d4a13df26bfba0d3d6088289ddcf83a23403b3a63fcbecb9c8c3bf63d) | 23139238 | 14233+186/1800 | 200 CKB to recipient; `since 0x2002580161003798`; authorized by a recipient-locked input |
+| Owner reclaim B (after deadline) | [`0x5723d727…3cc7e2d0`](https://pudge.explorer.nervos.org/transaction/0x5723d727875bc219300a35a57d56ba9db72497ebff03942e8543492c3cc7e2d0) | 23139241 | 14233+189/1800 | 200 CKB to owner; owner can still reclaim after the deadline |
+
+A and B were confirmed no-longer-live immediately after being spent.
+
+### UDT (typed-cell) lifecycle (`udt`)
+
+This is the path the v2.2 change touches: the claim passes because the SDK's
+owner refund at the anchor (output 0) is plain CKB, as the lock now requires.
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund recipient (for the token cell) | [`0x52e0f22a…8679591e`](https://pudge.explorer.nervos.org/transaction/0x52e0f22acd8b42246925f2d873c85a372ffc62d541418535168578778679591e) | 23136522 | 14231+1070/1800 | 300 CKB to recipient |
+| Create U (UDT Tranfr cell) | [`0xd0a6a756…90ac546d`](https://pudge.explorer.nervos.org/transaction/0xd0a6a7560849c4caadda9c73cc9fdf03c3c6b5ac091a4c4a7fd61c3f90ac546d) | 23136525 | 14231+1073/1800 | 1,000,000 xUDT, deadline 14232+107/180 |
+| Recipient claim U (after deadline) | [`0x635536cd…f3e78d05`](https://pudge.explorer.nervos.org/transaction/0x635536cd2d2e3bb91862dbb7a0d3d93b432a1c41731b44e048182667f3e78d05) | 23139235 | 14233+183/1800 | 200 CKB refunded to owner at the anchor output as plain CKB; 1,000,000 xUDT to recipient; `since 0x2000b4006b003798`; authorized by a recipient-locked input |
+
+U was confirmed no-longer-live immediately after being claimed.
+
+**What this run does not show:** that a typed owner refund is rejected on
+chain. The SDK can't build one, so that case is covered by the Rust tests in
+`tests/src/tests.rs` against this exact binary, and by
+`docs/evidence/cargo-test-typed-refund-before-fix.txt`, which shows the
+previous binary accepted it. The `multisig` phase wasn't re-run; its last run
+is in the v2.1 section below.
+
+---
+
+## Reproducible-build run: v2.1 source, fresh role addresses (superseded — pre-v2.2 binary)
+
+> Against the binary before the plain-refund rule (`95c71589…`, data hash
+> `0xb4171af7…`), which GitHub CI could not reproduce byte-for-byte
+> (`docs/evidence/tranfr-lock-reproducible-build-95c71589.txt`). Kept as history.
 
 Run on CKB testnet (Pudge) on 2026-11-21 against the current deployment
 (`docs/deployment.md`):

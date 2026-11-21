@@ -1,6 +1,6 @@
 # Tranfr — Protocol Specification (v2)
 
-Status: **final for v2.1.** Matches the `tranfr-lock` contract in `contracts/tranfr-lock/`. v2 replaces v1's signature-verifying lock with an input-presence-authorization lock; v2.1 fixes the cross-lock-group refund-accounting gap (issue #1) by anchoring the refund check to a position instead of scanning transaction-wide: see §1, §5.1, and `docs/security-model.md` for what that changes. The current deployment, matching this binary, is recorded in `docs/deployment.md` and §8.
+Status: **final for v2.2.** Matches the `tranfr-lock` contract in `contracts/tranfr-lock/`. v2 replaces v1's signature-verifying lock with an input-presence-authorization lock; v2.1 fixes the cross-lock-group refund-accounting gap (issue #1) by anchoring the refund check to a position instead of scanning transaction-wide; v2.2 requires that refund to be plain CKB (`ERR_TYPED_OWNER_REFUND`): see §1, §5.1, and `docs/security-model.md` for what that changes. The current deployment, matching this binary, is recorded in `docs/deployment.md` and §8.
 
 See `docs/security-model.md` for the reasoning behind these rules, the trust assumptions, and the known limitations.
 
@@ -151,10 +151,10 @@ The recipient path checks for a recipient-locked input, then the `since` gate, t
 | Network | CKB Testnet (Pudge), genesis `0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606` |
 | `code_hash` | `0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080` (Type ID) |
 | `hash_type` | `type` |
-| Cell dep | `0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06` index `0`, `dep_type = code` |
-| Binary data hash | `0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493` |
+| Cell dep | `0xdcd67ea1d20bd96340a6d11e6082904320ede1f962f947a525df6ab3528ca4be` index `0`, `dep_type = code` |
+| Binary data hash | `0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd` |
 
-This is the input-presence-authorization binary (§1–§3 above) with the positional refund-anchor fix for issue #1 (§5.1), 40,848 bytes, built reproducibly (path-remapped, pinned toolchain and `Cargo.lock`). It is the same contract source as the prior v2.1 deployment, redeployed because that binary's build could not be reproduced (`docs/deployment.md`). Prior deployments are kept as superseded in `docs/deployment.md`'s "previous deployments" section.
+This is the input-presence-authorization binary (§1–§3 above) with the positional refund-anchor fix for issue #1 and the plain-refund rule (§5.1), 40,856 bytes, built from commit `862e200` and verified by an independent CI rebuild (`docs/deployment.md`). Prior deployments are kept as superseded in `docs/deployment.md`'s "previous deployments" section.
 
 Because the deployment uses Type ID, cells reference the script by its type hash, not its code. Whoever controls the code cell can replace the binary for every Tranfr cell. This is acceptable for a testnet proof of concept and must not carry over to mainnet as-is (`docs/security-model.md` §2.1).
 

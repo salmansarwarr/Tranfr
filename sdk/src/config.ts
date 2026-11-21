@@ -19,7 +19,7 @@ export const TRANFR_TESTNET_CONFIG: TranfrConfig = {
   hashType: "type",
   cellDep: {
     outPoint: {
-      txHash: "0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06",
+      txHash: "0xdcd67ea1d20bd96340a6d11e6082904320ede1f962f947a525df6ab3528ca4be",
       index: 0,
     },
     depType: "code",

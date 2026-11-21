@@ -1,0 +1,888 @@
+GitHub Actions — contract job log, commit 862e200ef1b8acaa195b407074ea2e996b5b30c1
+Run: https://github.com/salmansarwarr/Tranfr/actions/runs/44902774047 (job 136841979171), result: success
+
+﻿2026-11-21T12:12:58.6360124Z Current runner version: '2.338.2'
+2026-11-21T12:12:58.6384403Z ##[group]Runner Image Provisioner
+2026-11-21T12:12:58.6385310Z Hosted Compute Agent
+2026-11-21T12:12:58.6385974Z Version: 20261111.635
+2026-11-21T12:12:58.6386745Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-11-21T12:12:58.6387526Z Build Date: 2026-11-11T01:49:01Z
+2026-11-21T12:12:58.6388386Z Worker ID: {d8a9e434-fcb0-4f89-91cc-7fe0bcf8bee3}
+2026-11-21T12:12:58.6389150Z Region: westcentralus
+2026-11-21T12:12:58.6389768Z Cloud: Azure
+2026-11-21T12:12:58.6390424Z ##[endgroup]
+2026-11-21T12:12:58.6392327Z ##[group]Operating System
+2026-11-21T12:12:58.6393115Z Ubuntu
+2026-11-21T12:12:58.6393730Z 22.04.5
+2026-11-21T12:12:58.6394288Z LTS
+2026-11-21T12:12:58.6394904Z ##[endgroup]
+2026-11-21T12:12:58.6395524Z ##[group]Runner Image
+2026-11-21T12:12:58.6396520Z Image: ubuntu-22.04
+2026-11-21T12:12:58.6397187Z Version: 20261116.365.1
+2026-11-21T12:12:58.6398560Z Included Software: https://github.com/actions/runner-images/blob/ubuntu22/20261116.365/images/ubuntu/Ubuntu2204-Readme.md
+2026-11-21T12:12:58.6400224Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu22%2F20261116.365
+2026-11-21T12:12:58.6401259Z ##[endgroup]
+2026-11-21T12:12:58.6402756Z ##[group]GITHUB_TOKEN Permissions
+2026-11-21T12:12:58.6404981Z Contents: read
+2026-11-21T12:12:58.6405671Z Metadata: read
+2026-11-21T12:12:58.6406298Z Packages: read
+2026-11-21T12:12:58.6406954Z ##[endgroup]
+2026-11-21T12:12:58.6409050Z Secret source: Actions
+2026-11-21T12:12:58.6410212Z Cache mode: write
+2026-11-21T12:12:58.6410953Z Prepare workflow directory
+2026-11-21T12:12:58.6765861Z Prepare all required actions
+2026-11-21T12:12:58.6813251Z Getting action download info
+2026-11-21T12:12:58.9548973Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-11-21T12:12:59.1101463Z Download action repository 'dtolnay/rust-toolchain@1.98.1' (SHA:01e2821fc38dbca62c2557c927b33938a2e005fd)
+2026-11-21T12:12:59.3300099Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-11-21T12:12:59.4315787Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-11-21T12:12:59.6979260Z Complete job name: Contract build and Rust tests
+2026-11-21T12:12:59.7878008Z ##[group]Run actions/checkout@v4
+2026-11-21T12:12:59.7878940Z with:
+2026-11-21T12:12:59.7879443Z   repository: salmansarwarr/Tranfr
+2026-11-21T12:12:59.7883738Z   token: ***
+2026-11-21T12:12:59.7884231Z   ssh-strict: true
+2026-11-21T12:12:59.7884706Z   ssh-user: git
+2026-11-21T12:12:59.7885189Z   persist-credentials: true
+2026-11-21T12:12:59.7885701Z   clean: true
+2026-11-21T12:12:59.7886168Z   sparse-checkout-cone-mode: true
+2026-11-21T12:12:59.7886738Z   fetch-depth: 1
+2026-11-21T12:12:59.7887199Z   fetch-tags: false
+2026-11-21T12:12:59.7887695Z   show-progress: true
+2026-11-21T12:12:59.7888170Z   lfs: false
+2026-11-21T12:12:59.7888607Z   submodules: false
+2026-11-21T12:12:59.7889095Z   set-safe-directory: true
+2026-11-21T12:12:59.7889653Z   allow-unsafe-pr-checkout: false
+2026-11-21T12:12:59.7890528Z ##[endgroup]
+2026-11-21T12:13:00.0094252Z Syncing repository: salmansarwarr/Tranfr
+2026-11-21T12:13:00.0097228Z ##[group]Getting Git version info
+2026-11-21T12:13:00.0098483Z Working directory is '/home/runner/work/Tranfr/Tranfr'
+2026-11-21T12:13:00.0100217Z [command]/usr/bin/git version
+2026-11-21T12:13:00.0152648Z git version 2.56.1
+2026-11-21T12:13:00.0175107Z ##[endgroup]
+2026-11-21T12:13:00.0189978Z Temporarily overriding HOME='/home/runner/work/_temp/e58943f4-2301-45a3-822f-465c0ed28868' before making global git config changes
+2026-11-21T12:13:00.0192711Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-21T12:13:00.0195595Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/Tranfr/Tranfr
+2026-11-21T12:13:00.0249973Z Deleting the contents of '/home/runner/work/Tranfr/Tranfr'
+2026-11-21T12:13:00.0254471Z ##[group]Initializing the repository
+2026-11-21T12:13:00.0257833Z [command]/usr/bin/git init /home/runner/work/Tranfr/Tranfr
+2026-11-21T12:13:00.0358727Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-11-21T12:13:00.0360792Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-11-21T12:13:00.0363032Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-11-21T12:13:00.0364690Z hint: call:
+2026-11-21T12:13:00.0365803Z hint:
+2026-11-21T12:13:00.0366876Z hint: 	git config --global init.defaultBranch <name>
+2026-11-21T12:13:00.0368210Z hint:
+2026-11-21T12:13:00.0369434Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-11-21T12:13:00.0371308Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-11-21T12:13:00.0373078Z hint:
+2026-11-21T12:13:00.0373937Z hint: 	git branch -m <name>
+2026-11-21T12:13:00.0374820Z hint:
+2026-11-21T12:13:00.0375996Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-11-21T12:13:00.0377949Z Initialized empty Git repository in /home/runner/work/Tranfr/Tranfr/.git/
+2026-11-21T12:13:00.0380588Z [command]/usr/bin/git remote add origin https://github.com/salmansarwarr/Tranfr
+2026-11-21T12:13:00.0424961Z ##[endgroup]
+2026-11-21T12:13:00.0426389Z ##[group]Disabling automatic garbage collection
+2026-11-21T12:13:00.0429978Z [command]/usr/bin/git config --local gc.auto 0
+2026-11-21T12:13:00.0468090Z ##[endgroup]
+2026-11-21T12:13:00.0469568Z ##[group]Setting up auth
+2026-11-21T12:13:00.0476956Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-21T12:13:00.0515166Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-21T12:13:00.0954763Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-21T12:13:00.0997584Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-21T12:13:00.1259765Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-21T12:13:00.1299883Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-21T12:13:00.1558146Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-11-21T12:13:00.1603967Z ##[endgroup]
+2026-11-21T12:13:00.1605018Z ##[group]Fetching the repository
+2026-11-21T12:13:00.1613209Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +862e200ef1b8acaa195b407074ea2e996b5b30c1:refs/remotes/origin/main
+2026-11-21T12:13:01.0338561Z From https://github.com/salmansarwarr/Tranfr
+2026-11-21T12:13:01.0340314Z  * [new ref]         862e200ef1b8acaa195b407074ea2e996b5b30c1 -> origin/main
+2026-11-21T12:13:01.0347325Z ##[endgroup]
+2026-11-21T12:13:01.0349283Z ##[group]Determining the checkout info
+2026-11-21T12:13:01.0351442Z ##[endgroup]
+2026-11-21T12:13:01.0357154Z [command]/usr/bin/git sparse-checkout disable
+2026-11-21T12:13:01.0409806Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-11-21T12:13:01.0445391Z ##[group]Checking out the ref
+2026-11-21T12:13:01.0451281Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-11-21T12:13:01.1643377Z Switched to a new branch 'main'
+2026-11-21T12:13:01.1645129Z branch 'main' set up to track 'origin/main'.
+2026-11-21T12:13:01.1648563Z ##[endgroup]
+2026-11-21T12:13:01.1650806Z [command]/usr/bin/git log -1 --format=%H
+2026-11-21T12:13:01.1663994Z 862e200ef1b8acaa195b407074ea2e996b5b30c1
+2026-11-21T12:13:01.2157596Z ##[group]Run dtolnay/rust-toolchain@1.98.1
+2026-11-21T12:13:01.2158869Z with:
+2026-11-21T12:13:01.2160160Z   targets: riscv64imac-unknown-none-elf
+2026-11-21T12:13:01.2161315Z ##[endgroup]
+2026-11-21T12:13:01.2247858Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-11-21T12:13:01.2324532Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-11-21T12:13:01.2325639Z if [[ -z $toolchain ]]; then
+2026-11-21T12:13:01.2327108Z   # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070
+2026-11-21T12:13:01.2328640Z   echo "'toolchain' is a required input" >&2
+2026-11-21T12:13:01.2329649Z   exit 1
+2026-11-21T12:13:01.2330722Z elif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then
+2026-11-21T12:13:01.2331953Z   if [[ Linux == macOS ]]; then
+2026-11-21T12:13:01.2333709Z     echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2026-11-21T12:13:01.2335140Z   else
+2026-11-21T12:13:01.2336362Z     echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2026-11-21T12:13:01.2337727Z   fi
+2026-11-21T12:13:01.2338763Z elif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then
+2026-11-21T12:13:01.2340264Z   echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT
+2026-11-21T12:13:01.2341606Z elif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then
+2026-11-21T12:13:01.2343239Z   echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT
+2026-11-21T12:13:01.2344648Z else
+2026-11-21T12:13:01.2345443Z   delimiter=EOF
+2026-11-21T12:13:01.2346468Z   while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done
+2026-11-21T12:13:01.2347913Z   printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT
+2026-11-21T12:13:01.2349195Z fi
+2026-11-21T12:13:01.2433550Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:01.2434646Z env:
+2026-11-21T12:13:01.2435395Z   toolchain: 1.98.1
+2026-11-21T12:13:01.2436184Z ##[endgroup]
+2026-11-21T12:13:01.2590177Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=34]
+2026-11-21T12:13:01.2598025Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-11-21T12:13:01.2648253Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-11-21T12:13:01.2649582Z echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-11-21T12:13:01.2713787Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:01.2714832Z ##[endgroup]
+2026-11-21T12:13:01.2821390Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=22]
+2026-11-21T12:13:01.2827060Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-11-21T12:13:01.2875769Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-11-21T12:13:01.2876846Z if ! command -v rustup &>/dev/null; then
+2026-11-21T12:13:01.2878673Z   curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
+2026-11-21T12:13:01.2880483Z   echo "$CARGO_HOME/bin" >> $GITHUB_PATH
+2026-11-21T12:13:01.2881411Z fi
+2026-11-21T12:13:01.2949167Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:01.2950206Z env:
+2026-11-21T12:13:01.2950947Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:01.2951791Z ##[endgroup]
+2026-11-21T12:13:01.3079836Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=25]
+2026-11-21T12:13:01.3085558Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-11-21T12:13:01.3098966Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-11-21T12:13:01.3117254Z ##[start-action display=rustup toolchain install 1.98.1;id=__dtolnay_rust-toolchain.__run_4]
+2026-11-21T12:13:01.3155014Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+2026-11-21T12:13:01.3156684Z set -f  # split targets and components on commas and whitespace, without glob expansion
+2026-11-21T12:13:01.3157924Z flags=()
+2026-11-21T12:13:01.3158819Z for t in ${targets//,/ }; do flags+=(--target "$t"); done
+2026-11-21T12:13:01.3160020Z for c in ${components//,/ }; do flags+=(--component "$c"); done
+2026-11-21T12:13:01.3161400Z if [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi
+2026-11-21T12:13:01.3162892Z log=$(mktemp)
+2026-11-21T12:13:01.3163700Z trap 'rm -f "$log"' EXIT
+2026-11-21T12:13:01.3164570Z for attempt in 1 2 3 4 5; do
+2026-11-21T12:13:01.3166075Z   if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then
+2026-11-21T12:13:01.3167621Z     break
+2026-11-21T12:13:01.3168362Z   else
+2026-11-21T12:13:01.3169090Z     status=$?
+2026-11-21T12:13:01.3169848Z   fi
+2026-11-21T12:13:01.3170787Z   if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \
+2026-11-21T12:13:01.3172503Z       || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then
+2026-11-21T12:13:01.3173797Z     exit "$status"
+2026-11-21T12:13:01.3174581Z   fi
+2026-11-21T12:13:01.3175643Z   echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2
+2026-11-21T12:13:01.3176828Z   sleep 30
+2026-11-21T12:13:01.3177559Z done
+2026-11-21T12:13:01.3244764Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:01.3245764Z env:
+2026-11-21T12:13:01.3246492Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:01.3247330Z   toolchain: 1.98.1
+2026-11-21T12:13:01.3248106Z   targets: riscv64imac-unknown-none-elf
+2026-11-21T12:13:01.3248977Z   components: 
+2026-11-21T12:13:01.3249722Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-11-21T12:13:01.3250532Z ##[endgroup]
+2026-11-21T12:13:01.3673619Z info: syncing channel updates for 1.98.1-x86_64-unknown-linux-gnu
+2026-11-21T12:13:01.6217256Z info: latest update on 2026-09-03 for version 1.98.1 (48a229cea 2026-09-01)
+2026-11-21T12:13:01.6218983Z info: downloading 4 components
+2026-11-21T12:13:10.3186101Z 
+2026-11-21T12:13:10.3283977Z   1.98.1-x86_64-unknown-linux-gnu installed - rustc 1.98.1 (48a229cea 2026-09-01)
+2026-11-21T12:13:10.3284771Z 
+2026-11-21T12:13:10.3455639Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=9033]
+2026-11-21T12:13:10.3464172Z ##[start-action display=rustup default 1.98.1;id=__dtolnay_rust-toolchain.__run_5]
+2026-11-21T12:13:10.3485492Z ##[group]Run rustup default "$toolchain" --force-non-host
+2026-11-21T12:13:10.3485966Z rustup default "$toolchain" --force-non-host
+2026-11-21T12:13:10.3547479Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:10.3547874Z env:
+2026-11-21T12:13:10.3548124Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.3548423Z   toolchain: 1.98.1
+2026-11-21T12:13:10.3548685Z ##[endgroup]
+2026-11-21T12:13:10.3675536Z info: using existing install for 1.98.1-x86_64-unknown-linux-gnu
+2026-11-21T12:13:10.3683929Z info: default toolchain set to 1.98.1-x86_64-unknown-linux-gnu
+2026-11-21T12:13:10.3684493Z 
+2026-11-21T12:13:10.3778007Z   1.98.1-x86_64-unknown-linux-gnu unchanged - rustc 1.98.1 (48a229cea 2026-09-01)
+2026-11-21T12:13:10.3789805Z 
+2026-11-21T12:13:10.3795810Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=33]
+2026-11-21T12:13:10.3799946Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-11-21T12:13:10.3820517Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-11-21T12:13:10.3821452Z DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-11-21T12:13:10.3822572Z HASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')
+2026-11-21T12:13:10.3823165Z echo "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT
+2026-11-21T12:13:10.3880621Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:10.3881008Z env:
+2026-11-21T12:13:10.3881260Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.3881576Z   toolchain: 1.98.1
+2026-11-21T12:13:10.3881842Z ##[endgroup]
+2026-11-21T12:13:10.4288566Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=48]
+2026-11-21T12:13:10.4291453Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-11-21T12:13:10.4312817Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-11-21T12:13:10.4335683Z if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-11-21T12:13:10.4336137Z   echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV
+2026-11-21T12:13:10.4336483Z fi
+2026-11-21T12:13:10.4396096Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:10.4396493Z env:
+2026-11-21T12:13:10.4396736Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.4397037Z ##[endgroup]
+2026-11-21T12:13:10.4483903Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=19]
+2026-11-21T12:13:10.4486367Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-11-21T12:13:10.4505998Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-11-21T12:13:10.4506432Z if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-11-21T12:13:10.4506829Z   echo CARGO_TERM_COLOR=always >> $GITHUB_ENV
+2026-11-21T12:13:10.4507164Z fi
+2026-11-21T12:13:10.4563072Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:10.4563466Z env:
+2026-11-21T12:13:10.4563718Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.4564027Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:10.4564293Z ##[endgroup]
+2026-11-21T12:13:10.4647357Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=16]
+2026-11-21T12:13:10.4651142Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-11-21T12:13:10.4672848Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-11-21T12:13:10.4673446Z # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-11-21T12:13:10.4674218Z if [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then
+2026-11-21T12:13:10.4675025Z   if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then
+2026-11-21T12:13:10.4675671Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2026-11-21T12:13:10.4676263Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV
+2026-11-21T12:13:10.4676847Z   elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then
+2026-11-21T12:13:10.4677502Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2026-11-21T12:13:10.4678080Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV
+2026-11-21T12:13:10.4678672Z   fi
+2026-11-21T12:13:10.4678926Z fi
+2026-11-21T12:13:10.4734444Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:10.4735018Z env:
+2026-11-21T12:13:10.4735265Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.4735581Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:10.4735848Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:10.4736116Z   toolchain: 1.98.1
+2026-11-21T12:13:10.4736376Z ##[endgroup]
+2026-11-21T12:13:10.5114935Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=46]
+2026-11-21T12:13:10.5119146Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-11-21T12:13:10.5140287Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-11-21T12:13:10.5141122Z # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-11-21T12:13:10.5141824Z if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then
+2026-11-21T12:13:10.5142688Z   echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV
+2026-11-21T12:13:10.5143068Z fi
+2026-11-21T12:13:10.5202339Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:10.5202749Z env:
+2026-11-21T12:13:10.5203002Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.5203311Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:10.5203579Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:10.5203854Z   toolchain: 1.98.1
+2026-11-21T12:13:10.5204106Z ##[endgroup]
+2026-11-21T12:13:10.5434235Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=31]
+2026-11-21T12:13:10.5439328Z ##[start-action display=rustc +1.98.1 --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-11-21T12:13:10.5460293Z ##[group]Run rustc +"$toolchain" --version --verbose
+2026-11-21T12:13:10.5460719Z rustc +"$toolchain" --version --verbose
+2026-11-21T12:13:10.5517599Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-11-21T12:13:10.5517997Z env:
+2026-11-21T12:13:10.5518244Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.5518561Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:10.5518836Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:10.5519125Z   toolchain: 1.98.1
+2026-11-21T12:13:10.5519369Z ##[endgroup]
+2026-11-21T12:13:10.5720807Z rustc 1.98.1 (48a229cea 2026-09-01)
+2026-11-21T12:13:10.5721381Z binary: rustc
+2026-11-21T12:13:10.5722136Z commit-hash: 48a229ceaefd4985c50990b14116b6d856af0985
+2026-11-21T12:13:10.5722828Z commit-date: 2026-09-01
+2026-11-21T12:13:10.5723320Z host: x86_64-unknown-linux-gnu
+2026-11-21T12:13:10.5723673Z release: 1.98.1
+2026-11-21T12:13:10.5724133Z LLVM version: 22.1.8
+2026-11-21T12:13:10.5745677Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=30]
+2026-11-21T12:13:10.6816656Z ##[group]Run actions/cache@v4
+2026-11-21T12:13:10.6817004Z with:
+2026-11-21T12:13:10.6817273Z   path: ~/.cargo/registry
+~/.cargo/git
+
+2026-11-21T12:13:10.6817780Z   key: Linux-cargo-c19fe58e55a966a5d52a4c536a638eb799e67476fabf4e006567d14483b84516
+2026-11-21T12:13:10.6818313Z   enableCrossOsArchive: false
+2026-11-21T12:13:10.6818614Z   fail-on-cache-miss: false
+2026-11-21T12:13:10.6818901Z   lookup-only: false
+2026-11-21T12:13:10.6819162Z   save-always: false
+2026-11-21T12:13:10.6819409Z env:
+2026-11-21T12:13:10.6819649Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.6819948Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:10.6820220Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:10.6820487Z ##[endgroup]
+2026-11-21T12:13:10.7907792Z (node:2303) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-21T12:13:10.7908818Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-21T12:13:10.9658674Z Cache not found for input keys: Linux-cargo-c19fe58e55a966a5d52a4c536a638eb799e67476fabf4e006567d14483b84516
+2026-11-21T12:13:10.9743437Z ##[group]Run mkdir -p build/release && make -e -C contracts/tranfr-lock build
+2026-11-21T12:13:10.9744005Z mkdir -p build/release && make -e -C contracts/tranfr-lock build
+2026-11-21T12:13:10.9806138Z shell: /usr/bin/bash -e {0}
+2026-11-21T12:13:10.9806396Z env:
+2026-11-21T12:13:10.9806598Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:10.9806869Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:10.9807092Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:10.9807323Z   BUILD_DIR: build/release
+2026-11-21T12:13:10.9807543Z   CLANG: clang-14
+2026-11-21T12:13:10.9807740Z ##[endgroup]
+2026-11-21T12:13:10.9926174Z make: Entering directory '/home/runner/work/Tranfr/Tranfr/contracts/tranfr-lock'
+2026-11-21T12:13:11.0328119Z RUSTFLAGS="-C target-feature=+zba,+zbb,+zbc,+zbs -C passes=lower-atomic --remap-path-prefix=/home/runner/work/Tranfr/Tranfr=/tranfr --remap-path-prefix=/home/runner/.cargo=/cargo --remap-path-prefix=/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu=/rustc --remap-path-prefix=/home/runner/.rustup/toolchains/1.98.1-x86_64-unknown-linux-gnu/lib/rustlib/src/rust=/rustc/48a229ceaefd4985c50990b14116b6d856af0985 -C debug-assertions" TARGET_CC="clang-14" TARGET_AR="llvm-ar-14" \
+2026-11-21T12:13:11.0332245Z 	cargo build --target=riscv64imac-unknown-none-elf --release 
+2026-11-21T12:13:11.0867852Z     Updating crates.io index
+2026-11-21T12:13:12.2121093Z  Downloading crates ...
+2026-11-21T12:13:12.3268035Z   Downloaded cfg-if v1.0.5
+2026-11-21T12:13:12.3303380Z   Downloaded cc v1.4.7
+2026-11-21T12:13:12.3405289Z   Downloaded gcd v2.3.0
+2026-11-21T12:13:12.3418274Z   Downloaded proc-macro2-diagnostics v0.10.1
+2026-11-21T12:13:12.3437243Z   Downloaded heck v0.5.0
+2026-11-21T12:13:12.3462358Z   Downloaded molecule v0.9.2
+2026-11-21T12:13:12.3478781Z   Downloaded version_check v0.9.5
+2026-11-21T12:13:12.3498631Z   Downloaded seq-macro v0.3.6
+2026-11-21T12:13:12.3524277Z   Downloaded int-enum v1.2.0
+2026-11-21T12:13:12.3568096Z   Downloaded ckb-hash v1.1.1
+2026-11-21T12:13:12.3587165Z   Downloaded buddy-alloc v0.6.0
+2026-11-21T12:13:12.3606556Z   Downloaded strum v0.27.2
+2026-11-21T12:13:12.3615635Z   Downloaded shlex v2.0.1
+2026-11-21T12:13:12.3630187Z   Downloaded strum_macros v0.27.2
+2026-11-21T12:13:12.3656911Z   Downloaded quote v1.0.47
+2026-11-21T12:13:12.3686881Z   Downloaded find-msvc-tools v0.1.13
+2026-11-21T12:13:12.3736726Z   Downloaded unicode-ident v1.0.26
+2026-11-21T12:13:12.3767310Z   Downloaded bytes v1.12.1
+2026-11-21T12:13:12.3810654Z   Downloaded proc-macro2 v1.0.107
+2026-11-21T12:13:12.3845277Z   Downloaded blake2b-ref v0.3.1
+2026-11-21T12:13:12.3874908Z   Downloaded ckb-gen-types v1.1.1
+2026-11-21T12:13:12.3926630Z   Downloaded ckb-std v1.1.0
+2026-11-21T12:13:12.4008591Z   Downloaded syn v2.0.119
+2026-11-21T12:13:12.4434822Z    Compiling proc-macro2 v1.0.107
+2026-11-21T12:13:12.4451706Z    Compiling quote v1.0.47
+2026-11-21T12:13:12.4462872Z    Compiling unicode-ident v1.0.26
+2026-11-21T12:13:12.4463863Z    Compiling version_check v0.9.5
+2026-11-21T12:13:12.5168009Z    Compiling heck v0.5.0
+2026-11-21T12:13:12.6683386Z    Compiling find-msvc-tools v0.1.13
+2026-11-21T12:13:12.7430307Z    Compiling shlex v2.0.1
+2026-11-21T12:13:12.7724737Z    Compiling proc-macro2-diagnostics v0.10.1
+2026-11-21T12:13:12.8904105Z    Compiling cc v1.4.7
+2026-11-21T12:13:12.9023224Z    Compiling bytes v1.12.1
+2026-11-21T12:13:12.9199693Z    Compiling blake2b-ref v0.3.1
+2026-11-21T12:13:13.7171192Z    Compiling cfg-if v1.0.5
+2026-11-21T12:13:13.7503436Z    Compiling syn v2.0.119
+2026-11-21T12:13:13.8414051Z    Compiling molecule v0.9.2
+2026-11-21T12:13:13.9743442Z    Compiling ckb-hash v1.1.1
+2026-11-21T12:13:14.0203468Z    Compiling seq-macro v0.3.6
+2026-11-21T12:13:14.2653490Z    Compiling gcd v2.3.0
+2026-11-21T12:13:14.3847884Z    Compiling buddy-alloc v0.6.0
+2026-11-21T12:13:14.4864162Z    Compiling since-cmp v0.1.0 (/home/runner/work/Tranfr/Tranfr/reference/since-cmp-rs)
+2026-11-21T12:13:14.7327619Z    Compiling ckb-std v1.1.0
+2026-11-21T12:13:15.6540138Z    Compiling strum_macros v0.27.2
+2026-11-21T12:13:15.6540627Z    Compiling int-enum v1.2.0
+2026-11-21T12:13:16.8412490Z    Compiling strum v0.27.2
+2026-11-21T12:13:16.8667960Z    Compiling ckb-gen-types v1.1.1
+2026-11-21T12:13:21.5798233Z    Compiling tranfr-lock v0.1.0 (/home/runner/work/Tranfr/Tranfr/contracts/tranfr-lock)
+2026-11-21T12:13:34.0627763Z     Finished `release` profile [optimized + debuginfo] target(s) in 23.02s
+2026-11-21T12:13:34.1045627Z Copying binary tranfr-lock to build directory
+2026-11-21T12:13:34.2282902Z make: Leaving directory '/home/runner/work/Tranfr/Tranfr/contracts/tranfr-lock'
+2026-11-21T12:13:34.2378114Z ##[group]Run actual_sha256=$(sha256sum build/release/tranfr-lock | cut -d' ' -f1)
+2026-11-21T12:13:34.2379200Z actual_sha256=$(sha256sum build/release/tranfr-lock | cut -d' ' -f1)
+2026-11-21T12:13:34.2380914Z actual_data_hash=$(python3 -c "import hashlib,sys; print('0x'+hashlib.blake2b(open(sys.argv[1],'rb').read(), digest_size=32, person=b'ckb-default-hash').hexdigest())" build/release/tranfr-lock)
+2026-11-21T12:13:34.2381907Z echo "sha256:    $actual_sha256 (expected $EXPECTED_SHA256)"
+2026-11-21T12:13:34.2382708Z echo "data_hash: $actual_data_hash (expected $EXPECTED_DATA_HASH)"
+2026-11-21T12:13:34.2383334Z test "$actual_sha256" = "$EXPECTED_SHA256" || { echo "::error::sha256 differs from the deployed binary"; exit 1; }
+2026-11-21T12:13:34.2384106Z test "$actual_data_hash" = "$EXPECTED_DATA_HASH" || { echo "::error::data hash differs from the deployed binary"; exit 1; }
+2026-11-21T12:13:34.2445343Z shell: /usr/bin/bash -e {0}
+2026-11-21T12:13:34.2445600Z env:
+2026-11-21T12:13:34.2445804Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:34.2446068Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:34.2446289Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:34.2446670Z   EXPECTED_SHA256: 81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6
+2026-11-21T12:13:34.2447268Z   EXPECTED_DATA_HASH: 0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd
+2026-11-21T12:13:34.2447705Z ##[endgroup]
+2026-11-21T12:13:34.2735720Z sha256:    81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6 (expected 81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6)
+2026-11-21T12:13:34.2737774Z data_hash: 0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd (expected 0xa914eb9630eaf6b0b5668c3b65a17344152a9ea0de6618c45ced556c9e4110dd)
+2026-11-21T12:13:34.2784798Z ##[group]Run actions/upload-artifact@v4
+2026-11-21T12:13:34.2785110Z with:
+2026-11-21T12:13:34.2785389Z   name: tranfr-lock-862e200ef1b8acaa195b407074ea2e996b5b30c1
+2026-11-21T12:13:34.2785754Z   path: build/release/tranfr-lock
+2026-11-21T12:13:34.2786011Z   if-no-files-found: ignore
+2026-11-21T12:13:34.2786249Z   compression-level: 6
+2026-11-21T12:13:34.2786465Z   overwrite: false
+2026-11-21T12:13:34.2786677Z   include-hidden-files: false
+2026-11-21T12:13:34.2786905Z env:
+2026-11-21T12:13:34.2787095Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:34.2787354Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:34.2787573Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:34.2787791Z ##[endgroup]
+2026-11-21T12:13:34.4643820Z (node:2750) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-21T12:13:34.4644749Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-21T12:13:34.4709812Z With the provided path, there will be 1 file uploaded
+2026-11-21T12:13:34.4717237Z Artifact name is valid!
+2026-11-21T12:13:34.4718569Z Root directory input is valid!
+2026-11-21T12:13:34.8057153Z Beginning upload of artifact content to blob storage
+2026-11-21T12:13:34.8303075Z (node:2750) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-21T12:13:35.0761432Z Uploaded bytes 20387
+2026-11-21T12:13:35.1327357Z Finished uploading artifact content to blob storage!
+2026-11-21T12:13:35.1328285Z SHA256 digest of uploaded artifact zip is 7f73672d360c87cbfaa2d465ce5d1d4426000b81bbd645e24f82a238bff9620f
+2026-11-21T12:13:35.1330548Z Finalizing artifact upload
+2026-11-21T12:13:35.4829180Z Artifact tranfr-lock-862e200ef1b8acaa195b407074ea2e996b5b30c1.zip successfully finalized. Artifact ID 14706920666
+2026-11-21T12:13:35.4830924Z Artifact tranfr-lock-862e200ef1b8acaa195b407074ea2e996b5b30c1 has been successfully uploaded! Final size is 20387 bytes. Artifact ID is 14706920666
+2026-11-21T12:13:35.4832816Z Artifact download URL: https://github.com/salmansarwarr/Tranfr/actions/runs/44902774047/artifacts/14706920666
+2026-11-21T12:13:35.4973805Z ##[group]Run cargo test --workspace
+2026-11-21T12:13:35.4974302Z cargo test --workspace
+2026-11-21T12:13:35.5036313Z shell: /usr/bin/bash -e {0}
+2026-11-21T12:13:35.5036576Z env:
+2026-11-21T12:13:35.5036778Z   CARGO_HOME: /home/runner/.cargo
+2026-11-21T12:13:35.5037045Z   CARGO_INCREMENTAL: 0
+2026-11-21T12:13:35.5037273Z   CARGO_TERM_COLOR: always
+2026-11-21T12:13:35.5037515Z ##[endgroup]
+2026-11-21T12:13:35.5662869Z  Downloading crates ...
+2026-11-21T12:13:35.6380906Z   Downloaded adler2 v2.0.1
+2026-11-21T12:13:35.6577894Z   Downloaded anyhow v1.0.104
+2026-11-21T12:13:35.6624930Z   Downloaded ahash v0.7.8
+2026-11-21T12:13:35.6742349Z   Downloaded bit-vec v0.6.3
+2026-11-21T12:13:35.6756587Z   Downloaded ckb-occupied-capacity v1.1.1
+2026-11-21T12:13:35.6771073Z   Downloaded blake2b-rs v0.2.0
+2026-11-21T12:13:35.6842885Z   Downloaded arrayvec v0.7.8
+2026-11-21T12:13:35.6861596Z   Downloaded cacache v13.1.0
+2026-11-21T12:13:35.6893056Z   Downloaded phf_macros v0.12.1
+2026-11-21T12:13:35.6893895Z   Downloaded phf_shared v0.12.1
+2026-11-21T12:13:35.6907845Z   Downloaded ckb-always-success-script v0.0.1
+2026-11-21T12:13:35.6917078Z   Downloaded ckb-fixed-hash-macros v1.1.1
+2026-11-21T12:13:35.6926395Z   Downloaded ckb-logger v1.1.1
+2026-11-21T12:13:35.6935664Z   Downloaded ckb-mock-tx-types v1.1.1
+2026-11-21T12:13:35.6945494Z   Downloaded ckb-occupied-capacity-core v1.1.1
+2026-11-21T12:13:35.6956190Z   Downloaded crypto-common v0.1.7
+2026-11-21T12:13:35.6967644Z   Downloaded futures-io v0.3.34
+2026-11-21T12:13:35.6992929Z   Downloaded numext-fixed-uint v0.1.6
+2026-11-21T12:13:35.6993644Z   Downloaded cpufeatures v0.2.17
+2026-11-21T12:13:35.7005144Z   Downloaded heapsize v0.4.2
+2026-11-21T12:13:35.7019439Z   Downloaded ckb-pow v1.1.1
+2026-11-21T12:13:35.7031863Z   Downloaded dyn-clone v1.0.20
+2026-11-21T12:13:35.7051222Z   Downloaded bitcoin-io v0.1.101
+2026-11-21T12:13:35.7064616Z   Downloaded ckb-occupied-capacity-macros v1.1.1
+2026-11-21T12:13:35.7074012Z   Downloaded ckb-verification-traits v1.1.1
+2026-11-21T12:13:35.7083009Z   Downloaded generic-array v0.14.7
+2026-11-21T12:13:35.7099121Z   Downloaded ckb-error v1.1.1
+2026-11-21T12:13:35.7110929Z   Downloaded itoa v1.0.18
+2026-11-21T12:13:35.7126988Z   Downloaded lru v0.7.8
+2026-11-21T12:13:35.7139503Z   Downloaded futures-macro v0.3.34
+2026-11-21T12:13:35.7151687Z   Downloaded futures-task v0.3.34
+2026-11-21T12:13:35.7165983Z   Downloaded pin-project-lite v0.2.17
+2026-11-21T12:13:35.7234221Z   Downloaded phf_shared v0.8.0
+2026-11-21T12:13:35.7241363Z   Downloaded ckb-fixed-hash v1.1.1
+2026-11-21T12:13:35.7250978Z   Downloaded convert_case v0.4.0
+2026-11-21T12:13:35.7261069Z   Downloaded faster-hex v0.6.1
+2026-11-21T12:13:35.7273044Z   Downloaded plain v0.2.3
+2026-11-21T12:13:35.7286271Z   Downloaded phf_generator v0.8.0
+2026-11-21T12:13:35.7297609Z   Downloaded ckb-constant v1.1.3
+2026-11-21T12:13:35.7315678Z   Downloaded ckb-crypto v1.1.1
+2026-11-21T12:13:35.7337833Z   Downloaded ckb-merkle-mountain-range v0.5.2
+2026-11-21T12:13:35.7360293Z   Downloaded hex v0.4.3
+2026-11-21T12:13:35.7379347Z   Downloaded errno v0.3.14
+2026-11-21T12:13:35.7397840Z   Downloaded futures-core v0.3.34
+2026-11-21T12:13:35.7414745Z   Downloaded includedir v0.6.0
+2026-11-21T12:13:35.7423771Z   Downloaded merkle-cbt v0.3.2
+2026-11-21T12:13:35.7439707Z   Downloaded cty v0.2.2
+2026-11-21T12:13:35.7453073Z   Downloaded ckb-systemtime v1.1.1
+2026-11-21T12:13:35.7464449Z   Downloaded numext-fixed-uint-hack v0.1.6
+2026-11-21T12:13:35.7474826Z   Downloaded miette-derive v5.10.0
+2026-11-21T12:13:35.7496180Z   Downloaded once_cell v1.21.4
+2026-11-21T12:13:35.7526732Z   Downloaded ckb-fixed-hash-core v1.1.2
+2026-11-21T12:13:35.7547972Z   Downloaded ckb-rational v1.1.2
+2026-11-21T12:13:35.7558499Z   Downloaded eaglesong v0.1.0
+2026-11-21T12:13:35.7570133Z   Downloaded futures-sink v0.3.34
+2026-11-21T12:13:35.7580322Z   Downloaded phf_generator v0.12.1
+2026-11-21T12:13:35.7594716Z   Downloaded golomb-coded-set v0.2.1
+2026-11-21T12:13:35.7608477Z   Downloaded ckb-dao-utils v1.1.1
+2026-11-21T12:13:35.7618759Z   Downloaded includedir_codegen v0.6.0
+2026-11-21T12:13:35.7632991Z   Downloaded numext-fixed-uint-core v0.1.6
+2026-11-21T12:13:35.7646377Z   Downloaded rand_pcg v0.2.1
+2026-11-21T12:13:35.7663271Z   Downloaded ref-cast v1.0.27
+2026-11-21T12:13:35.7699675Z   Downloaded ckb-traits v1.1.2
+2026-11-21T12:13:35.7734758Z   Downloaded hex-conservative v0.2.3
+2026-11-21T12:13:35.7757121Z   Downloaded lazy_static v1.5.0
+2026-11-21T12:13:35.7777580Z   Downloaded paste v1.0.15
+2026-11-21T12:13:35.7814323Z   Downloaded phf v0.8.0
+2026-11-21T12:13:35.7823032Z   Downloaded digest v0.10.7
+2026-11-21T12:13:35.7843704Z   Downloaded block-buffer v0.10.4
+2026-11-21T12:13:35.7857444Z   Downloaded ckb-dao v1.1.2
+2026-11-21T12:13:35.7870858Z   Downloaded ckb-vm-definitions v0.24.14
+2026-11-21T12:13:35.7882584Z   Downloaded either v1.18.0
+2026-11-21T12:13:35.7900047Z   Downloaded getrandom v0.1.16
+2026-11-21T12:13:35.7935904Z   Downloaded byteorder v1.5.0
+2026-11-21T12:13:35.7961548Z   Downloaded futures-executor v0.3.34
+2026-11-21T12:13:35.7977877Z   Downloaded base64 v0.21.7
+2026-11-21T12:13:35.8020775Z   Downloaded fastrand v2.5.0
+2026-11-21T12:13:35.8042537Z   Downloaded bitcoin-internals v0.6.0
+2026-11-21T12:13:35.8061080Z   Downloaded ckb-testtool v1.1.1
+2026-11-21T12:13:35.8081925Z   Downloaded futures-channel v0.3.34
+2026-11-21T12:13:35.8103167Z   Downloaded ckb-chain-spec v1.1.2
+2026-11-21T12:13:35.8122472Z   Downloaded getrandom v0.2.17
+2026-11-21T12:13:35.8155417Z   Downloaded bitcoin-consensus-encoding v1.2.0
+2026-11-21T12:13:35.8176590Z   Downloaded ckb-jsonrpc-types v1.2.0
+2026-11-21T12:13:35.8204783Z   Downloaded hex-conservative v1.3.0
+2026-11-21T12:13:35.8227687Z   Downloaded memmap2 v0.5.10
+2026-11-21T12:13:35.8246245Z   Downloaded numext-constructor v0.1.6
+2026-11-21T12:13:35.8294129Z   Downloaded bitcoin_hashes v0.14.101
+2026-11-21T12:13:35.8317522Z   Downloaded bitflags v2.13.2
+2026-11-21T12:13:35.8367802Z   Downloaded crc32fast v1.5.2
+2026-11-21T12:13:35.8391067Z   Downloaded log v0.4.34
+2026-11-21T12:13:35.8418682Z   Downloaded futures v0.3.34
+2026-11-21T12:13:35.8474173Z   Downloaded ckb-resource v1.2.0
+2026-11-21T12:13:35.8496145Z   Downloaded ckb-types v1.1.3
+2026-11-21T12:13:35.8538218Z   Downloaded derive_more v0.99.20
+2026-11-21T12:13:35.8591452Z   Downloaded miniz_oxide v0.9.1
+2026-11-21T12:13:35.8619539Z   Downloaded derive_more-impl v1.0.0
+2026-11-21T12:13:35.8672062Z   Downloaded getrandom v0.4.3
+2026-11-21T12:13:35.8714675Z   Downloaded ref-cast-impl v1.0.27
+2026-11-21T12:13:35.8724547Z   Downloaded scroll_derive v0.10.5
+2026-11-21T12:13:35.8735992Z   Downloaded siphasher v1.0.3
+2026-11-21T12:13:35.8751078Z   Downloaded rand_chacha v0.2.2
+2026-11-21T12:13:35.8763602Z   Downloaded rand_chacha v0.3.1
+2026-11-21T12:13:35.8775721Z   Downloaded flate2 v1.1.10
+2026-11-21T12:13:35.8829894Z   Downloaded miette v5.10.0
+2026-11-21T12:13:35.8873004Z   Downloaded siphasher v0.3.11
+2026-11-21T12:13:35.8886984Z   Downloaded derive_more v1.0.0
+2026-11-21T12:13:35.8995268Z   Downloaded hashbrown v0.12.3
+2026-11-21T12:13:35.9036773Z   Downloaded memchr v2.8.3
+2026-11-21T12:13:35.9098554Z   Downloaded ckb-vm v0.24.14
+2026-11-21T12:13:35.9152133Z   Downloaded goblin v0.2.3
+2026-11-21T12:13:35.9214828Z   Downloaded goblin v0.4.0
+2026-11-21T12:13:35.9278883Z   Downloaded futures-util v0.3.34
+2026-11-21T12:13:35.9427832Z   Downloaded same-file v1.0.6
+2026-11-21T12:13:35.9443129Z   Downloaded sha1 v0.10.7
+2026-11-21T12:13:35.9460055Z   Downloaded unicode-xid v0.2.6
+2026-11-21T12:13:35.9474759Z   Downloaded rustc_version v0.4.1
+2026-11-21T12:13:35.9489169Z   Downloaded sha-1 v0.10.1
+2026-11-21T12:13:35.9505791Z   Downloaded tokio-macros v2.7.2
+2026-11-21T12:13:35.9517774Z   Downloaded ppv-lite86 v0.2.21
+2026-11-21T12:13:35.9532179Z   Downloaded phf_codegen v0.8.0
+2026-11-21T12:13:35.9539052Z   Downloaded reflink-copy v0.1.30
+2026-11-21T12:13:35.9567346Z   Downloaded phf v0.12.1
+2026-11-21T12:13:35.9581080Z   Downloaded simd-adler32 v0.3.10
+2026-11-21T12:13:35.9601766Z   Downloaded walkdir v2.5.0
+2026-11-21T12:13:35.9622022Z   Downloaded scroll v0.10.2
+2026-11-21T12:13:35.9643776Z   Downloaded xxhash-rust v0.8.18
+2026-11-21T12:13:35.9663236Z   Downloaded zmij v1.0.23
+2026-11-21T12:13:35.9682726Z   Downloaded rand_core v0.5.1
+2026-11-21T12:13:35.9697585Z   Downloaded thiserror v1.0.69
+2026-11-21T12:13:35.9760331Z   Downloaded thiserror-impl v1.0.69
+2026-11-21T12:13:35.9775910Z   Downloaded libc v0.2.189
+2026-11-21T12:13:36.0265393Z   Downloaded ckb-system-scripts v0.5.4
+2026-11-21T12:13:36.0313875Z   Downloaded rand v0.8.8
+2026-11-21T12:13:36.0350334Z   Downloaded ckb-script v1.2.0
+2026-11-21T12:13:36.0524147Z   Downloaded rand_core v0.6.4
+2026-11-21T12:13:36.0539200Z   Downloaded sha2 v0.10.9
+2026-11-21T12:13:36.0567371Z   Downloaded ssri v9.2.0
+2026-11-21T12:13:36.0587517Z   Downloaded slab v0.4.12
+2026-11-21T12:13:36.0601673Z   Downloaded schemars_derive v1.2.2
+2026-11-21T12:13:36.0623649Z   Downloaded semver v1.0.28
+2026-11-21T12:13:36.0649247Z   Downloaded tokio-stream v0.1.19
+2026-11-21T12:13:36.0707684Z   Downloaded serde_derive_internals v0.30.0
+2026-11-21T12:13:36.0724899Z   Downloaded tempfile v3.27.0
+2026-11-21T12:13:36.0753226Z   Downloaded serde_derive v1.0.229
+2026-11-21T12:13:36.0787224Z   Downloaded linux-raw-sys v0.12.1
+2026-11-21T12:13:36.1483769Z   Downloaded serde_core v1.0.229
+2026-11-21T12:13:36.1514538Z   Downloaded toml v0.5.11
+2026-11-21T12:13:36.1539626Z   Downloaded serde v1.0.229
+2026-11-21T12:13:36.1578611Z   Downloaded schemars v1.2.2
+2026-11-21T12:13:36.1772253Z   Downloaded secp256k1 v0.30.0
+2026-11-21T12:13:36.1820845Z   Downloaded typenum v1.20.1
+2026-11-21T12:13:36.1861814Z   Downloaded rand v0.7.3
+2026-11-21T12:13:36.1917903Z   Downloaded serde_json v1.0.151
+2026-11-21T12:13:36.1999919Z   Downloaded zlib-rs v0.6.8
+2026-11-21T12:13:36.2060484Z   Downloaded syn v1.0.109
+2026-11-21T12:13:36.2165274Z   Downloaded unicode-width v0.1.14
+2026-11-21T12:13:36.2226647Z   Downloaded zerocopy v0.8.58
+2026-11-21T12:13:36.2460571Z   Downloaded syn v3.0.6
+2026-11-21T12:13:36.2579212Z   Downloaded rustix v1.1.5
+2026-11-21T12:13:36.2888649Z   Downloaded tokio v1.53.1
+2026-11-21T12:13:36.3405839Z   Downloaded secp256k1-sys v0.10.1
+2026-11-21T12:13:36.3827098Z   Downloaded ckb-verification v1.2.0
+2026-11-21T12:13:36.4402245Z    Compiling proc-macro2 v1.0.107
+2026-11-21T12:13:36.4403168Z    Compiling quote v1.0.47
+2026-11-21T12:13:36.4403879Z    Compiling unicode-ident v1.0.26
+2026-11-21T12:13:36.4404557Z    Compiling cfg-if v1.0.5
+2026-11-21T12:13:36.4979457Z    Compiling serde_core v1.0.229
+2026-11-21T12:13:36.5220855Z    Compiling serde v1.0.229
+2026-11-21T12:13:36.6312404Z    Compiling getrandom v0.1.16
+2026-11-21T12:13:36.7290932Z    Compiling zerocopy v0.8.58
+2026-11-21T12:13:36.7901014Z    Compiling thiserror v1.0.69
+2026-11-21T12:13:37.0209943Z    Compiling libc v0.2.189
+2026-11-21T12:13:37.3661116Z    Compiling find-msvc-tools v0.1.13
+2026-11-21T12:13:37.5183458Z    Compiling syn v3.0.6
+2026-11-21T12:13:37.5733440Z    Compiling syn v2.0.119
+2026-11-21T12:13:39.4285051Z    Compiling shlex v2.0.1
+2026-11-21T12:13:39.5519175Z    Compiling cc v1.4.7
+2026-11-21T12:13:41.0243695Z    Compiling ppv-lite86 v0.2.21
+2026-11-21T12:13:41.5053863Z    Compiling serde_derive v1.0.229
+2026-11-21T12:13:42.3974222Z    Compiling rand_core v0.5.1
+2026-11-21T12:13:42.4347636Z    Compiling syn v1.0.109
+2026-11-21T12:13:42.4464146Z    Compiling thiserror-impl v1.0.69
+2026-11-21T12:13:42.5717019Z    Compiling rand_pcg v0.2.1
+2026-11-21T12:13:42.6528520Z    Compiling rand_chacha v0.2.2
+2026-11-21T12:13:43.0981816Z    Compiling zmij v1.0.23
+2026-11-21T12:13:43.3473601Z    Compiling rand v0.7.3
+2026-11-21T12:13:43.9413459Z    Compiling itoa v1.0.18
+2026-11-21T12:13:44.0903517Z    Compiling ref-cast v1.0.27
+2026-11-21T12:13:44.1153370Z    Compiling faster-hex v0.6.1
+2026-11-21T12:13:44.2923778Z    Compiling ref-cast-impl v1.0.27
+2026-11-21T12:13:44.3163664Z    Compiling serde_derive_internals v0.30.0
+2026-11-21T12:13:44.6682243Z    Compiling heapsize v0.4.2
+2026-11-21T12:13:44.9323573Z    Compiling dyn-clone v1.0.20
+2026-11-21T12:13:45.0153503Z    Compiling version_check v0.9.5
+2026-11-21T12:13:45.2133483Z    Compiling schemars_derive v1.2.2
+2026-11-21T12:13:45.2581476Z    Compiling serde_json v1.0.151
+2026-11-21T12:13:45.3418314Z    Compiling blake2b-rs v0.2.0
+2026-11-21T12:13:45.3871601Z    Compiling memchr v2.8.3
+2026-11-21T12:13:45.4705857Z    Compiling numext-constructor v0.1.6
+2026-11-21T12:13:46.3535890Z    Compiling cty v0.2.2
+2026-11-21T12:13:46.4563453Z    Compiling bytes v1.12.1
+2026-11-21T12:13:47.0403556Z    Compiling schemars v1.2.2
+2026-11-21T12:13:47.1293563Z    Compiling ckb-occupied-capacity-core v1.1.1
+2026-11-21T12:13:47.2433351Z    Compiling anyhow v1.0.104
+2026-11-21T12:13:47.4593388Z    Compiling unicode-xid v0.2.6
+2026-11-21T12:13:47.5233439Z    Compiling derive_more-impl v1.0.0
+2026-11-21T12:13:47.5596238Z    Compiling ckb-occupied-capacity-macros v1.1.1
+2026-11-21T12:13:47.9143554Z    Compiling ckb-fixed-hash-core v1.1.2
+2026-11-21T12:13:48.2783540Z    Compiling siphasher v0.3.11
+2026-11-21T12:13:48.6051216Z    Compiling ckb-occupied-capacity v1.1.1
+2026-11-21T12:13:48.7663511Z    Compiling derive_more v1.0.0
+2026-11-21T12:13:48.8031733Z    Compiling heck v0.5.0
+2026-11-21T12:13:48.9683661Z    Compiling ckb-fixed-hash-macros v1.1.1
+2026-11-21T12:13:49.0004419Z    Compiling blake2b-ref v0.3.1
+2026-11-21T12:13:49.0163893Z    Compiling strum_macros v0.27.2
+2026-11-21T12:13:49.2240649Z    Compiling ckb-error v1.1.1
+2026-11-21T12:13:50.0179783Z    Compiling numext-fixed-uint-core v0.1.6
+2026-11-21T12:13:50.7153334Z    Compiling molecule v0.9.2
+2026-11-21T12:13:50.8611449Z    Compiling seq-macro v0.3.6
+2026-11-21T12:13:51.0841665Z    Compiling strum v0.27.2
+2026-11-21T12:13:51.2293156Z    Compiling siphasher v1.0.3
+2026-11-21T12:13:51.3793639Z    Compiling phf_shared v0.12.1
+2026-11-21T12:13:51.5353334Z    Compiling fastrand v2.5.0
+2026-11-21T12:13:51.6523390Z    Compiling paste v1.0.15
+2026-11-21T12:13:52.0646008Z    Compiling ckb-fixed-hash v1.1.1
+2026-11-21T12:13:52.1241827Z    Compiling phf_generator v0.12.1
+2026-11-21T12:13:52.2713319Z    Compiling ckb-hash v1.1.1
+2026-11-21T12:13:52.3133559Z    Compiling phf_macros v0.12.1
+2026-11-21T12:13:52.9166742Z    Compiling phf v0.12.1
+2026-11-21T12:13:53.0396123Z    Compiling phf_shared v0.8.0
+2026-11-21T12:13:53.1553783Z    Compiling crc32fast v1.5.2
+2026-11-21T12:13:53.2229137Z    Compiling ckb-constant v1.1.3
+2026-11-21T12:13:53.2990283Z    Compiling golomb-coded-set v0.2.1
+2026-11-21T12:13:53.3493362Z    Compiling generic-array v0.14.7
+2026-11-21T12:13:53.3938064Z    Compiling merkle-cbt v0.3.2
+2026-11-21T12:13:53.4464055Z    Compiling ckb-merkle-mountain-range v0.5.2
+2026-11-21T12:13:53.4722967Z    Compiling simd-adler32 v0.3.10
+2026-11-21T12:13:53.6177382Z    Compiling bit-vec v0.6.3
+2026-11-21T12:13:53.6413315Z    Compiling adler2 v2.0.1
+2026-11-21T12:13:53.7223343Z    Compiling miniz_oxide v0.9.1
+2026-11-21T12:13:54.0033399Z    Compiling typenum v1.20.1
+2026-11-21T12:13:54.4793530Z    Compiling same-file v1.0.6
+2026-11-21T12:13:54.5863364Z    Compiling walkdir v2.5.0
+2026-11-21T12:13:54.9088922Z    Compiling flate2 v1.1.10
+2026-11-21T12:13:55.3109828Z    Compiling phf_generator v0.8.0
+2026-11-21T12:13:55.3373607Z    Compiling getrandom v0.2.17
+2026-11-21T12:13:55.3798526Z    Compiling phf_codegen v0.8.0
+2026-11-21T12:13:55.4413591Z    Compiling once_cell v1.21.4
+2026-11-21T12:13:55.4982840Z    Compiling includedir_codegen v0.6.0
+2026-11-21T12:13:55.6133488Z    Compiling crypto-common v0.1.7
+2026-11-21T12:13:55.6833545Z    Compiling block-buffer v0.10.4
+2026-11-21T12:13:55.7670031Z    Compiling pin-project-lite v0.2.17
+2026-11-21T12:13:55.7832912Z    Compiling futures-core v0.3.34
+2026-11-21T12:13:55.8100365Z    Compiling ckb-system-scripts v0.5.4
+2026-11-21T12:13:55.8773366Z    Compiling digest v0.10.7
+2026-11-21T12:13:55.8934303Z    Compiling numext-fixed-uint-hack v0.1.6
+2026-11-21T12:13:56.0383364Z    Compiling phf v0.8.0
+2026-11-21T12:13:56.1138703Z    Compiling bitflags v2.13.2
+2026-11-21T12:13:56.1413881Z    Compiling rustix v1.1.5
+2026-11-21T12:13:56.2983404Z    Compiling futures-sink v0.3.34
+2026-11-21T12:13:56.3567767Z    Compiling cpufeatures v0.2.17
+2026-11-21T12:13:56.3913711Z    Compiling log v0.4.34
+2026-11-21T12:13:56.4533464Z    Compiling futures-channel v0.3.34
+2026-11-21T12:13:56.5293354Z    Compiling includedir v0.6.0
+2026-11-21T12:13:56.6052674Z    Compiling numext-fixed-uint v0.1.6
+2026-11-21T12:13:56.6443328Z    Compiling ckb-gen-types v1.1.1
+2026-11-21T12:13:56.8243207Z    Compiling ckb-rational v1.1.2
+2026-11-21T12:13:57.0281266Z    Compiling futures-macro v0.3.34
+2026-11-21T12:13:57.1973864Z    Compiling secp256k1-sys v0.10.1
+2026-11-21T12:13:57.3584236Z    Compiling slab v0.4.12
+2026-11-21T12:13:57.4883503Z    Compiling futures-io v0.3.34
+2026-11-21T12:13:57.6010298Z    Compiling futures-task v0.3.34
+2026-11-21T12:13:57.7148150Z    Compiling getrandom v0.4.3
+2026-11-21T12:13:57.7289244Z    Compiling linux-raw-sys v0.12.1
+2026-11-21T12:13:57.8583423Z    Compiling futures-util v0.3.34
+2026-11-21T12:14:00.7911842Z    Compiling rand_core v0.6.4
+2026-11-21T12:14:00.9743548Z    Compiling miette-derive v5.10.0
+2026-11-21T12:14:02.1369205Z    Compiling tokio-macros v2.7.2
+2026-11-21T12:14:02.7483293Z    Compiling unicode-width v0.1.14
+2026-11-21T12:14:03.0379445Z    Compiling ckb-types v1.1.3
+2026-11-21T12:14:04.8160041Z    Compiling byteorder v1.5.0
+2026-11-21T12:14:05.1993361Z    Compiling miette v5.10.0
+2026-11-21T12:14:05.6372528Z    Compiling tokio v1.53.1
+2026-11-21T12:14:05.6691621Z    Compiling ckb-resource v1.2.0
+2026-11-21T12:14:05.9982417Z    Compiling rand_chacha v0.3.1
+2026-11-21T12:14:06.0105595Z    Compiling futures-executor v0.3.34
+2026-11-21T12:14:06.3913502Z    Compiling sha-1 v0.10.1
+2026-11-21T12:14:06.4883399Z    Compiling sha2 v0.10.9
+2026-11-21T12:14:06.5763629Z    Compiling scroll_derive v0.10.5
+2026-11-21T12:14:06.8833585Z    Compiling hex v0.4.3
+2026-11-21T12:14:07.0633234Z    Compiling xxhash-rust v0.8.18
+2026-11-21T12:14:07.1433488Z    Compiling base64 v0.21.7
+2026-11-21T12:14:07.4443360Z    Compiling tempfile v3.27.0
+2026-11-21T12:14:07.4793469Z    Compiling ssri v9.2.0
+2026-11-21T12:14:07.6873303Z    Compiling scroll v0.10.2
+2026-11-21T12:14:07.8607859Z    Compiling rand v0.8.8
+2026-11-21T12:14:07.9305637Z    Compiling futures v0.3.34
+2026-11-21T12:14:08.0183501Z    Compiling secp256k1 v0.30.0
+2026-11-21T12:14:08.1153708Z    Compiling ckb-jsonrpc-types v1.2.0
+2026-11-21T12:14:08.4613205Z    Compiling ckb-traits v1.1.2
+2026-11-21T12:14:08.5359962Z    Compiling reflink-copy v0.1.30
+2026-11-21T12:14:08.5733735Z    Compiling sha1 v0.10.7
+2026-11-21T12:14:08.6803249Z    Compiling ahash v0.7.8
+2026-11-21T12:14:08.7603388Z    Compiling memmap2 v0.5.10
+2026-11-21T12:14:08.8153787Z    Compiling either v1.18.0
+2026-11-21T12:14:08.9283565Z    Compiling plain v0.2.3
+2026-11-21T12:14:08.9843516Z    Compiling tokio-stream v0.1.19
+2026-11-21T12:14:08.9960049Z    Compiling eaglesong v0.1.0
+2026-11-21T12:14:09.1679213Z    Compiling ckb-pow v1.1.1
+2026-11-21T12:14:09.4219134Z    Compiling cacache v13.1.0
+2026-11-21T12:14:09.4351287Z    Compiling ckb-crypto v1.1.1
+2026-11-21T12:14:09.9843234Z    Compiling ckb-dao-utils v1.1.1
+2026-11-21T12:14:10.2533684Z    Compiling ckb-logger v1.1.1
+2026-11-21T12:14:10.2893546Z    Compiling proc-macro2-diagnostics v0.10.1
+2026-11-21T12:14:10.4053499Z    Compiling toml v0.5.11
+2026-11-21T12:14:11.0507509Z    Compiling ckb-vm v0.24.14
+2026-11-21T12:14:11.1984095Z    Compiling convert_case v0.4.0
+2026-11-21T12:14:11.4813376Z    Compiling derive_more v0.99.20
+2026-11-21T12:14:12.1615067Z    Compiling goblin v0.2.3
+2026-11-21T12:14:12.2203342Z    Compiling goblin v0.4.0
+2026-11-21T12:14:14.1303427Z    Compiling ckb-chain-spec v1.1.2
+2026-11-21T12:14:14.7710914Z    Compiling ckb-vm-definitions v0.24.14
+2026-11-21T12:14:14.8540580Z    Compiling ckb-script v1.2.0
+2026-11-21T12:14:16.4891573Z    Compiling hashbrown v0.12.3
+2026-11-21T12:14:16.6570446Z    Compiling ckb-std v1.1.0
+2026-11-21T12:14:16.7244688Z    Compiling int-enum v1.2.0
+2026-11-21T12:14:16.9824263Z    Compiling lru v0.7.8
+2026-11-21T12:14:17.0249392Z    Compiling ckb-dao v1.1.2
+2026-11-21T12:14:17.0933607Z    Compiling ckb-verification-traits v1.1.1
+2026-11-21T12:14:17.1737226Z    Compiling ckb-systemtime v1.1.1
+2026-11-21T12:14:17.2343429Z    Compiling gcd v2.3.0
+2026-11-21T12:14:17.2533880Z    Compiling since-cmp v0.1.0 (/home/runner/work/Tranfr/Tranfr/reference/since-cmp-rs)
+2026-11-21T12:14:17.2983586Z    Compiling buddy-alloc v0.6.0
+2026-11-21T12:14:17.3213214Z    Compiling ckb-mock-tx-types v1.1.1
+2026-11-21T12:14:17.7323450Z    Compiling ckb-verification v1.2.0
+2026-11-21T12:14:17.8923808Z    Compiling ckb-always-success-script v0.0.1
+2026-11-21T12:14:17.8981478Z    Compiling lazy_static v1.5.0
+2026-11-21T12:14:17.9273965Z    Compiling tranfr-lock v0.1.0 (/home/runner/work/Tranfr/Tranfr/contracts/tranfr-lock)
+2026-11-21T12:14:18.2453267Z    Compiling ckb-testtool v1.1.1
+2026-11-21T12:14:18.6092934Z    Compiling tests v0.1.0 (/home/runner/work/Tranfr/Tranfr/tests)
+2026-11-21T12:14:19.8884562Z     Finished `test` profile [unoptimized + debuginfo] target(s) in 44.36s
+2026-11-21T12:14:19.8994852Z      Running unittests src/lib.rs (target/debug/deps/since_cmp-8ce8f2c87ea1eede)
+2026-11-21T12:14:19.9010457Z 
+2026-11-21T12:14:19.9010636Z running 11 tests
+2026-11-21T12:14:19.9020399Z test tests::epoch_cmp_by_epoch_number_alone ... ok
+2026-11-21T12:14:19.9021109Z test tests::epoch_cmp_raw_port_does_not_normalize_zero_over_zero_by_itself ... ok
+2026-11-21T12:14:19.9022215Z test tests::epoch_cmp_same_epoch_different_denominators_equal_ratio ... ok
+2026-11-21T12:14:19.9023246Z test tests::epoch_cmp_same_epoch_different_denominators_unequal_ratio ... ok
+2026-11-21T12:14:19.9024256Z test tests::recipient_path_accepts_valid_absolute_epoch_fraction_past_deadline ... ok
+2026-11-21T12:14:19.9025256Z test tests::recipient_path_rejects_degenerate_zero_length_early_claim ... ok
+2026-11-21T12:14:19.9026174Z test tests::since_value_satisfied_epoch_fraction_boundary_inclusive ... ok
+2026-11-21T12:14:19.9027139Z test tests::since_value_satisfied_non_fraction_metric_uses_plain_integer_compare ... ok
+2026-11-21T12:14:19.9028065Z test tests::since_value_satisfied_requires_matching_flags ... ok
+2026-11-21T12:14:19.9028738Z test tests::recipient_path_rejects_relative_flag_even_if_numerically_far_enough ... ok
+2026-11-21T12:14:19.9029447Z      Running unittests src/lib.rs (target/debug/deps/tests-45bc4a8d166be43d)
+2026-11-21T12:14:19.9029984Z test tests::recipient_path_rejects_wrong_metric_on_either_side ... ok
+2026-11-21T12:14:19.9030263Z 
+2026-11-21T12:14:19.9030796Z test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-11-21T12:14:19.9031150Z 
+2026-11-21T12:14:19.9040212Z 
+2026-11-21T12:14:19.9040383Z running 33 tests
+2026-11-21T12:14:19.9282854Z test composition::owner_access_before_and_after_the_deadline ... ok
+2026-11-21T12:14:19.9401856Z test composition::owner_is_locked_out_for_six_epochs_after_each_create_or_renew ... ok
+2026-11-21T12:14:19.9462873Z test composition::recipient_blocked_before_the_deadline ... ok
+2026-11-21T12:14:19.9496181Z test composition::recipient_allowed_at_and_after_the_deadline ... ok
+2026-11-21T12:14:19.9562803Z test composition::vendored_binaries_match_the_deployed_cells ... ok
+2026-11-21T12:14:19.9671331Z test composition::recipient_claim_to_the_recipient_is_blocked_by_cheque_rule ... ok
+2026-11-21T12:14:19.9683669Z test composition::swapped_roles_recipient_takes_the_ckb_after_the_deadline ... ok
+2026-11-21T12:14:19.9713982Z test tests::mixed_owner_and_recipient_paths_across_groups_do_not_interfere ... ok
+2026-11-21T12:14:19.9772827Z test composition::swapped_roles_owner_reclaim_is_blocked_by_cheque_rule ... ok
+2026-11-21T12:14:19.9807822Z test tests::recipient_plain_claim_unaffected_by_refund_rule ... ok
+2026-11-21T12:14:19.9892842Z test tests::recipient_mixed_inputs_refund_only_the_typed_part ... ok
+2026-11-21T12:14:19.9913080Z test tests::recipient_typed_claim_anchor_output_belongs_to_someone_else_fails ... ok
+2026-11-21T12:14:19.9942858Z test tests::recipient_typed_claim_anchor_index_past_last_output_fails ... ok
+2026-11-21T12:14:19.9976603Z test tests::recipient_multiple_typed_inputs_sum_into_one_positional_output ... ok
+2026-11-21T12:14:19.9985049Z test tests::recipient_typed_claim_with_exact_refund_passes ... ok
+2026-11-21T12:14:19.9986068Z test tests::recipient_typed_claim_with_no_refund_fails ... ok
+2026-11-21T12:14:20.0003107Z test tests::recipient_typed_claim_with_typed_owner_refund_fails ... ok
+2026-11-21T12:14:20.0040637Z test tests::recipient_typed_claim_with_underpaid_refund_fails ... ok
+2026-11-21T12:14:20.0090923Z test tests::recipient_typed_owner_refund_at_anchor_is_not_excused_by_a_plain_one_elsewhere ... ok
+2026-11-21T12:14:20.0122972Z test tests::test_owner_fails_without_owner_locked_input ... ok
+2026-11-21T12:14:20.0152917Z test tests::test_match_on_only_first_19_bytes_fails ... ok
+2026-11-21T12:14:20.0154206Z test tests::test_owner_locked_input_alone_does_not_require_recipient_gates ... ok
+2026-11-21T12:14:20.0242800Z test tests::test_prefix_differing_in_last_byte_fails ... ok
+2026-11-21T12:14:20.0267743Z test tests::test_owner_succeeds_with_owner_locked_input_before_and_after_deadline ... ok
+2026-11-21T12:14:20.0310539Z test tests::test_recipient_fails_before_deadline_and_at_deadline_minus_one ... ok
+2026-11-21T12:14:20.0311791Z test tests::test_recipient_fails_with_no_recipient_locked_input ... ok
+2026-11-21T12:14:20.0359696Z test tests::test_recipient_locked_input_alone_does_not_grant_owner_path ... ok
+2026-11-21T12:14:20.0402894Z test tests::test_recipient_fails_with_mixed_maturity_group ... ok
+2026-11-21T12:14:20.0563779Z test tests::two_recipient_groups_one_typed_anchor_rejects_the_transaction ... ok
+2026-11-21T12:14:20.0567634Z test tests::test_recipient_passes_at_deadline_with_recipient_locked_input ... ok
+2026-11-21T12:14:20.0629690Z test tests::test_reject_invalid_args_length ... ok
+2026-11-21T12:14:20.0641781Z test tests::two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund ... ok
+2026-11-21T12:14:20.0737058Z test tests::two_recipient_groups_with_different_owners_refund_independently ... ok
+2026-11-21T12:14:20.0737683Z 
+2026-11-21T12:14:20.0738147Z test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+2026-11-21T12:14:20.0738776Z 
+2026-11-21T12:14:20.0753510Z      Running unittests src/lib.rs (target/debug/deps/tranfr_lock-3f3470d79f18e4e3)
+2026-11-21T12:14:20.0768614Z 
+2026-11-21T12:14:20.0768790Z running 0 tests
+2026-11-21T12:14:20.0770647Z 
+2026-11-21T12:14:20.0771245Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-11-21T12:14:20.0772304Z 
+2026-11-21T12:14:20.0772918Z      Running unittests src/main.rs (target/debug/deps/tranfr_lock-102065263252902c)
+2026-11-21T12:14:20.0786410Z 
+2026-11-21T12:14:20.0786552Z running 4 tests
+2026-11-21T12:14:20.0789749Z test tests::recipient_since_gate ... ok
+2026-11-21T12:14:20.0790862Z test tests::test_parse_tranfr_args_invalid_len ... ok
+2026-11-21T12:14:20.0791419Z test tests::test_parse_tranfr_args_valid ... ok
+2026-11-21T12:14:20.0791797Z test tests::test_cross_language_golden_vectors_args ... ok
+2026-11-21T12:14:20.0792434Z 
+2026-11-21T12:14:20.0792700Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-11-21T12:14:20.0793121Z 
+2026-11-21T12:14:20.0793969Z    Doc-tests since_cmp
+2026-11-21T12:14:20.0959789Z 
+2026-11-21T12:14:20.0960075Z running 0 tests
+2026-11-21T12:14:20.0960357Z 
+2026-11-21T12:14:20.0961051Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-11-21T12:14:20.0961453Z 
+2026-11-21T12:14:20.0986156Z    Doc-tests tests
+2026-11-21T12:14:20.1445173Z 
+2026-11-21T12:14:20.1445628Z running 0 tests
+2026-11-21T12:14:20.1445915Z 
+2026-11-21T12:14:20.1446389Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-11-21T12:14:20.1446843Z 
+2026-11-21T12:14:20.1476689Z    Doc-tests tranfr_lock
+2026-11-21T12:14:20.1632443Z 
+2026-11-21T12:14:20.1632713Z running 0 tests
+2026-11-21T12:14:20.1632975Z 
+2026-11-21T12:14:20.1633447Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-11-21T12:14:20.1634085Z 
+2026-11-21T12:14:20.4355279Z Post job cleanup.
+2026-11-21T12:14:20.5579492Z (node:5631) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-21T12:14:20.5580774Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-21T12:14:20.5801927Z [command]/usr/bin/tar --posix -cf cache.tzst --exclude cache.tzst -P -C /home/runner/work/Tranfr/Tranfr --files-from manifest.txt --use-compress-program zstdmt
+2026-11-21T12:14:21.1665538Z (node:5631) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-21T12:14:22.1577546Z Sent 32956643 of 32956643 (100.0%), 31.5 MBs/sec
+2026-11-21T12:14:22.3364002Z Cache saved with key: Linux-cargo-c19fe58e55a966a5d52a4c536a638eb799e67476fabf4e006567d14483b84516
+2026-11-21T12:14:22.3523423Z Post job cleanup.
+2026-11-21T12:14:22.4416317Z [command]/usr/bin/git version
+2026-11-21T12:14:22.4463029Z git version 2.56.1
+2026-11-21T12:14:22.4508755Z Temporarily overriding HOME='/home/runner/work/_temp/b8b93b15-32d6-49a8-8a7f-c0dc2b0fbfea' before making global git config changes
+2026-11-21T12:14:22.4510250Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-21T12:14:22.4515149Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/Tranfr/Tranfr
+2026-11-21T12:14:22.4558903Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-11-21T12:14:22.4598332Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-11-21T12:14:22.4899561Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-21T12:14:22.4927750Z http.https://github.com/.extraheader
+2026-11-21T12:14:22.4941201Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-11-21T12:14:22.4979982Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-11-21T12:14:22.5286329Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-21T12:14:22.5332282Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-11-21T12:14:22.5755460Z Cleaning up orphan processes
+2026-11-21T12:14:22.6118370Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@v4, actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

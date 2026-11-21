@@ -1,7 +1,7 @@
 cargo test --workspace — full output
 ====================================
 Date: 2026-11-21
-Source: commit 1dc72f0 plus the uncommitted typed-owner-refund fix (ERR_TYPED_OWNER_REFUND = 11)
+Source: the tree committed as 862e200 (typed-owner-refund fix, ERR_TYPED_OWNER_REFUND = 11); generated just before that commit
 Binary under test: build/release/tranfr-lock, clean build, sha256 81c136e999b8b1be072211a0abc3d27072a08c58b15d86bfc63cf08d768c72d6
 
 $ cargo test --workspace
