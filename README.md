@@ -117,14 +117,21 @@ signature-based v1 binary it replaces (kept as superseded in
 | Field | Value |
 |---|---|
 | Network | CKB Testnet (Pudge) |
-| `code_hash` | `0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99` |
+| `code_hash` | `0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080` |
 | `hash_type` | `type` (Type ID) |
-| Cell dep | [`0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa`](https://pudge.explorer.nervos.org/transaction/0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa) index `0`, `dep_type = code` |
-| Binary data hash | `0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2` |
+| Cell dep | [`0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06`](https://pudge.explorer.nervos.org/transaction/0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06) index `0`, `dep_type = code` |
+| Binary data hash | `0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493` |
 
 Build and deploy steps for reproducing these hashes are in
-[`docs/deployment.md`](docs/deployment.md). The build hash has so far been
-produced on one machine only; an independent rebuild hasn't been done yet.
+[`docs/deployment.md`](docs/deployment.md). The binary is built with the
+builder's file paths remapped out (`contracts/tranfr-lock/Makefile`), the
+toolchain pinned in CI and dependencies pinned by the tracked `Cargo.lock`.
+Two `cargo clean` builds in environments with different checkout paths,
+home directories and toolchain directory names produced identical bytes
+(`docs/evidence/tranfr-lock-reproducible-build.txt`), and CI rebuilds it on
+every push and fails if its sha256 or data hash differ from the values above.
+A rebuild on a physically separate machine, beyond CI's own, hasn't been
+recorded yet.
 The full lifecycle (plain, UDT, and a non-`secp256k1_blake160`-lock case) has
 been re-run against this deployment — see "Test coverage" below.
 
@@ -148,8 +155,8 @@ Requirements: Rust with the `riscv64imac-unknown-none-elf` target and clang
 ```bash
 npm install
 
-npm run test:contract    # 40 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
-npm run test:sdk         # 44 SDK tests, incl. the TypeScript since-comparison
+npm run test:contract    # 45 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
+npm run test:sdk         # 55 SDK tests, incl. the TypeScript since-comparison
 npm run build            # SDK -> sdk/dist (JS + .d.ts); the package entry points
 npm run typecheck
 
@@ -260,7 +267,9 @@ it.
 
 `.github/workflows/ci.yml` runs the SDK tests and the same demo build plus the
 offline e2e specs on every push, so a broken commit shows up before the
-deployed site is opened.
+deployed site is opened. Its contract job rebuilds the lock from scratch,
+runs the Rust tests, and fails if the binary's sha256 or data hash differs
+from the deployed one.
 
 ## Test coverage
 

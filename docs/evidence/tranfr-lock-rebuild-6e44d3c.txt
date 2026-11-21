@@ -1,0 +1,108 @@
+SUPERSEDED by docs/evidence/tranfr-lock-reproducible-build.txt. This build
+was genuinely clean, but its binary still embedded this machine's absolute
+paths, so it was reproducible only on this exact machine layout. It was
+deployed (step 4 below) and replaced by an in-place Type ID upgrade about
+ten minutes later, before any Tranfr cell used it. Kept unedited below.
+================================================================
+
+Genuinely clean rebuild comparison — tranfr-lock contract binary
+==================================================================
+
+Commit:    6e44d3cbaaa3d6ea6c2370dbee47b777152d0e87
+Date:      2026-11-21
+Toolchain: rustc 1.98.1 (48a229cea 2026-09-01), cargo 1.98.1 (797e8a9bc 2026-08-05)
+Target:    riscv64imac-unknown-none-elf
+Target CC: clang-14
+
+This supersedes docs/evidence/tranfr-lock-rebuild-f6ae9f9.txt, which was NOT
+an independent rebuild despite its own claim: it reused a cached target/
+directory (0.13s "build"), and a genuinely clean build of the identical
+contract source produced a DIFFERENT binary (see below). The contract source
+in contracts/tranfr-lock/ did not change between f6ae9f9 and 6e44d3c — only
+demo/SDK files did (confirmed via `git diff f6ae9f9 6e44d3c -- contracts/
+reference/` returning no output) — so the discrepancy is purely a
+build-reproducibility failure in the earlier record, not a behavioral change.
+
+Step 1: full clean, not scoped to one package
+-----------------------------------------------
+
+    $ cargo clean -p tranfr-lock
+    (first attempt — insufficient: the rebuild afterward still finished in
+    0.09s, meaning cached dependency artifacts elsewhere in target/ were
+    still being reused)
+
+    $ cargo clean
+        Removed 7351 files, 3.1GiB total
+    $ ls target
+    ls: cannot access 'target': No such file or directory
+
+Step 2: rebuild from the fully clean tree
+-------------------------------------------
+
+Build command (matches docs/deployment.md and .github/workflows/ci.yml):
+
+    mkdir -p build/release
+    BUILD_DIR=build/release make -e -C contracts/tranfr-lock build
+
+Output (abridged — every dependency recompiled from scratch, proc-macro2 up):
+
+    RUSTFLAGS="-C target-feature=+zba,+zbb,+zbc,+zbs -C passes=lower-atomic -C debug-assertions" TARGET_CC="clang-14" TARGET_AR="llvm-ar-14" \
+            cargo build --target=riscv64imac-unknown-none-elf --release
+       Compiling proc-macro2 v1.0.107
+       Compiling quote v1.0.47
+       ... (14 more crates) ...
+       Compiling tranfr-lock v0.1.0 (contracts/tranfr-lock)
+        Finished `release` profile [optimized + debuginfo] target(s) in 38.20s
+    Copying binary tranfr-lock to build directory
+
+    real    0m38.428s
+
+38.2 seconds, not ~0.1s — this is what an actual compile looks like, unlike
+the prior record.
+
+Step 3: hash the result
+--------------------------
+
+    $ sha256sum build/release/tranfr-lock
+    8348b71d639366b8bba21853846a2935cb77546041255e8e3f7b70849bf96d1b  build/release/tranfr-lock
+    (41360 bytes)
+
+    $ node -e "const {ccc}=require('@ckb-ccc/core');console.log(ccc.hashCkb(require('fs').readFileSync('build/release/tranfr-lock')))"
+    0xa25379ce0671a8032315fc8e8b63fbca783166c95cef7c5ef633a26ad9c36368
+
+Comparison against the old (f6ae9f9) record, same unchanged contract source:
+
+    field       old (cached, not actually clean)              new (genuinely clean)
+    size        41096 bytes                                   41360 bytes
+    sha256      3e3d91e0553412e6f33b2de0dab4767a166fc2f1e8522be7aeb3ea7762400bb7   8348b71d639366b8bba21853846a2935cb77546041255e8e3f7b70849bf96d1b
+    data_hash   0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2  0xa25379ce0671a8032315fc8e8b63fbca783166c95cef7c5ef633a26ad9c36368
+
+MISMATCH on every field. Root cause not fully isolated (most likely
+candidate: dependency version drift in `~/.cargo/registry` between when the
+old deployment was originally built and when Cargo.lock was first added to
+this repo on 2026-11-20 — the lockfile was generated from whatever was
+already resolved/cached at that time, which is not necessarily what was
+used for the original binary; toolchain version at original build time is
+also undocumented and may differ from today's pinned 1.98.1). This is why
+the old deployment is being superseded rather than re-labeled: its exact
+build inputs cannot be recovered, so its binary can never be independently
+verified after the fact.
+
+Step 4: this build is now deployed
+-------------------------------------
+
+This exact binary (8348b71d…96d1b / 0xa25379ce…c36368) was deployed to CKB
+testnet in tx 0x6e4ef1ecfb4ef2f051d3c440385b63e5485aa31c15f2517c009b77a6faa3194a,
+output 0, code_hash 0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080
+(docs/deployment.md). Because the toolchain is now pinned
+(.github/workflows/ci.yml) and Cargo.lock is tracked, a future clean rebuild
+from commit 6e44d3c (or any later commit that doesn't touch contracts/,
+reference/, or Cargo.lock) is expected to reproduce this exact binary —
+unlike the prior deployment, this one's reproducibility claim is actually
+checkable going forward.
+
+Conclusion: the true clean-build hash does not match the previously deployed
+binary, confirming the prior "independent rebuild" record was invalid. A new
+deployment was made from this verified-clean build to establish a binary
+whose reproducibility can actually be confirmed by anyone checking out this
+commit.

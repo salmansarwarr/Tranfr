@@ -11,9 +11,21 @@ endif
 # while we enable debug logs by default here, some might want to strip them
 # for minimal code size / consumed cycles.
 CUSTOM_RUSTFLAGS := -C debug-assertions
+# Panic-location strings survive --strip-all and otherwise embed the
+# builder's absolute paths (~/.cargo/registry/..., the rustup toolchain's
+# sysroot, the checkout directory), so the same source built in a different
+# home directory, checkout path, or rustup toolchain directory name
+# ("stable-..." vs "1.98.1-...") produces different bytes. Remapping them to
+# fixed prefixes makes the binary independent of where it was built.
+CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)
+RUST_SYSROOT := $(shell rustc --print sysroot)
+# rustc applies the LAST matching remap, so the broad checkout root goes
+# first: if CARGO_HOME or the sysroot live inside the checkout (common in
+# containers), their more specific mappings still win.
+REPRO_RUSTFLAGS := --remap-path-prefix=$(TOP)=/tranfr --remap-path-prefix=$(CARGO_HOME_DIR)=/cargo --remap-path-prefix=$(RUST_SYSROOT)=/rustc
 # RUSTFLAGS that are less likely to be tweaked by developers. Most likely
 # one would want to keep the default values here.
-FULL_RUSTFLAGS := -C target-feature=+zba,+zbb,+zbc,+zbs -C passes=lower-atomic $(CUSTOM_RUSTFLAGS)
+FULL_RUSTFLAGS := -C target-feature=+zba,+zbb,+zbc,+zbs -C passes=lower-atomic $(REPRO_RUSTFLAGS) $(CUSTOM_RUSTFLAGS)
 # Additional cargo args to append here. For example, one can use
 # make test CARGO_ARGS="-- --nocapture" so as to inspect data emitted to
 # stdout in unit tests

@@ -147,12 +147,12 @@ The recipient path checks for a recipient-locked input, then the `since` gate, t
 | Field | Value |
 |---|---|
 | Network | CKB Testnet (Pudge), genesis `0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606` |
-| `code_hash` | `0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99` (Type ID) |
+| `code_hash` | `0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080` (Type ID) |
 | `hash_type` | `type` |
-| Cell dep | `0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa` index `0`, `dep_type = code` |
-| Binary data hash | `0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2` |
+| Cell dep | `0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06` index `0`, `dep_type = code` |
+| Binary data hash | `0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493` |
 
-This is the input-presence-authorization binary (§1–§3 above) with the positional refund-anchor fix for issue #1 (§5.1), 41,096 bytes. Prior deployments (the pre-fix input-presence binary, and the signature-verifying v1 binary) are kept as superseded in `docs/deployment.md`'s "previous deployments" section.
+This is the input-presence-authorization binary (§1–§3 above) with the positional refund-anchor fix for issue #1 (§5.1), 40,848 bytes, built reproducibly (path-remapped, pinned toolchain and `Cargo.lock`). It is the same contract source as the prior v2.1 deployment, redeployed because that binary's build could not be reproduced (`docs/deployment.md`). Prior deployments are kept as superseded in `docs/deployment.md`'s "previous deployments" section.
 
 Because the deployment uses Type ID, cells reference the script by its type hash, not its code. Whoever controls the code cell can replace the binary for every Tranfr cell. This is acceptable for a testnet proof of concept and must not carry over to mainnet as-is (`docs/security-model.md` §2.1).
 

@@ -7,15 +7,19 @@ import { TranfrConfig } from "./types.js";
  *
  * This is the input-presence-authorization binary (docs/spec.md v2,
  * 48-byte args, no witness) with the positional (per-group) refund-output
- * fix for issue #1 (docs/security-model.md §5.2). Prior deployments are kept
- * as superseded in docs/deployment.md's "previous deployments" section.
+ * fix for issue #1 (docs/security-model.md §5.2) — the same contract source
+ * as the prior deployment, redeployed from a reproducible build (path-remapped,
+ * pinned rustc 1.98.1, committed Cargo.lock) because the prior deployment's
+ * binary embedded its builder's file paths and could not be reproduced
+ * anywhere else. Prior deployments are kept as superseded in
+ * docs/deployment.md's "previous deployments" section.
  */
 export const TRANFR_TESTNET_CONFIG: TranfrConfig = {
-  codeHash: "0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99",
+  codeHash: "0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080",
   hashType: "type",
   cellDep: {
     outPoint: {
-      txHash: "0x1175e0a9dc21bb1f1124ccf8532220722c8425e3cc9b31e4ec5406fe372e75aa",
+      txHash: "0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06",
       index: 0,
     },
     depType: "code",

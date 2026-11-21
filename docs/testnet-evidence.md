@@ -1,11 +1,81 @@
 # Testnet evidence: full lifecycle
 
-> **Current evidence: the v2.1 run below** (input-presence authorization,
-> with the cross-lock-group refund fix for issue #1). The runs after it are
-> kept as a historical record (the pre-fix v2 deployment, then v1's
+> **Current evidence: the reproducible-build run below.** Same contract
+> source as the v2.1 run after it, against the reproducibly built
+> redeployment. The runs after it are kept as a historical record (v2.1's
+> non-reproducible binary, the pre-fix v2 deployment, then v1's
 > signature-verifying lock) and no longer describe the deployed contract.
 
-## v2.1 run: cross-lock-group refund fix, issue #1 (current)
+## Reproducible-build run: v2.1 source, fresh role addresses (current)
+
+Run on CKB testnet (Pudge) on 2026-11-21 against the current deployment
+(`docs/deployment.md`):
+
+| Field | Value |
+|---|---|
+| `code_hash` (Type ID) | `0x7d7d5a86026e7c65e173db3d8915201d7879612ad4afcb28c7a4ae73288d5080`, `hash_type = type` |
+| Cell dep | `0x36a799b1c9fa28841bb45b26822d70e0904d972dd18680c58a8841b2d80a6c06` index `0` |
+| Binary data hash | `0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493` |
+| Binary sha256 / size | `95c715892d1932c7b7bde737e775bf748494380991de8b5cb1b792ecdc036e8f` / 40848 bytes |
+
+The contract source is unchanged from the v2.1 run below; this binary was
+redeployed because v2.1's could not be reproduced from a clean build
+(`docs/evidence/tranfr-lock-reproducible-build.txt`). This run checks the
+redeployed binary end to end.
+
+**Fresh role addresses.** Unlike every earlier run, the owner and recipient
+were brand-new keys generated for this run, with a confirmed balance of 0
+CKB beforehand. The run's first step funds each with one 200 CKB cell, which
+the lock requires because each role must provide an input locked to its own
+address. So nothing here depends on cells left over from an earlier run.
+
+| Role | Address |
+|---|---|
+| Owner | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqdp9spksh2lhmx85fp70n9cgevmpjuydxc5dcs68` |
+| Recipient | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvgy5u50nk0lq77fxsdzkusdhkku8leg0g7esldd` |
+| Funder (creates cells; owns the code cell) | `ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqvap25ph43qd3f7yxtgmmqwa343hgj2mpsh6ct9r` |
+
+Driven by `scripts/testnet-lifecycle.ts`, run as `start`, then `udt`, then
+`finish`, sequentially in one session. No retries or resumes were needed.
+
+### Plain lifecycle (`start` + `finish`)
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund owner and recipient | [`0x310d0527…ce74ed9`](https://pudge.explorer.nervos.org/transaction/0x310d05277958486ad2018838205d938365b1b0d23584b5d46288ece73ce74ed9) | 23129677 | 14227+1425/1800 | 200 CKB to each fresh role address |
+| Create A | [`0x8dc8b95c…465c3254`](https://pudge.explorer.nervos.org/transaction/0x8dc8b95c47ba131af43e7866e3d4fa793b14f4a54213f0c084021573465c3254) | 23129680 | 14227+1428/1800 | 200 CKB, deadline 14228+19/24 |
+| Create B | [`0xdf539692…ccc88e95`](https://pudge.explorer.nervos.org/transaction/0xdf5396921977abd1a575af960233279a07cc9a3ddb32dcddf8799a66ccc88e95) | 23129684 | 14227+1432/1800 | 200 CKB, deadline 14228+1429/1800 |
+| Create C | [`0x55b50bef…fff55d29`](https://pudge.explorer.nervos.org/transaction/0x55b50bef3be6a723aa8e39a768da0c33e2a37fd980ad5d316203eb86fff55d29) | 23129687 | 14227+1435/1800 | 200 CKB, deadline 14228+179/225 |
+| Renew A (extend) | [`0x5b7646bd…a296528d`](https://pudge.explorer.nervos.org/transaction/0x5b7646bda56153461b70a8e7f6956bf247f9c8b7b319ceebf9362d30a296528d) | 23129692 | 14227+1440/1800 | deadline 14228+19/24 → 14228+359/450 |
+| Owner reclaim C (before deadline) | [`0x5d6e97fd…1c050880fc`](https://pudge.explorer.nervos.org/transaction/0x5d6e97fdfced57f839967bc6e91c825481034c94fe38e9ec75e82c1c050880fc) | 23129696 | 14227+1444/1800 | 200 CKB to owner; owner path unconditional |
+| Early claim A, via SDK | — | — | — | refused client-side: *"Recovery is not yet eligible: the embedded deadline has not passed"* |
+| Early claim A, SDK check bypassed, sent to node | — | — | — | rejected by the node: `Immature(Inputs[0]): the transaction is immature because of the since requirement` |
+| Recipient claim A (at/after deadline) | [`0xbfb0057e…b229d522`](https://pudge.explorer.nervos.org/transaction/0xbfb0057eaf7eee3521da5f7508819d0674f6957324bbcbbd8590f0deb229d522) | 23135140 | 14230+1488/1800 | 200 CKB to recipient; `since 0x2001c20167003794`; authorized by a recipient-locked input |
+| Owner reclaim B (after deadline) | [`0xf76483a4…7339df5b8`](https://pudge.explorer.nervos.org/transaction/0xf76483a45cf3dc446165b44d62ef1e119fd9dfd958d04d011841abf7339df5b8) | 23135143 | 14230+1491/1800 | 200 CKB to owner; owner can still reclaim after the deadline |
+
+A and B were confirmed no-longer-live immediately after being spent.
+
+### UDT (typed-cell) lifecycle (`udt`)
+
+| Step | Tx hash | Block | Epoch | Detail |
+|---|---|---|---|---|
+| Fund recipient (for the token cell) | [`0xa0fd7aeb…be3e82c`](https://pudge.explorer.nervos.org/transaction/0xa0fd7aeb59023a1400e3cac6a700e58be906a9691768877c93ad6ccdfbe3e82c) | 23129701 | 14227+1449/1800 | 300 CKB to recipient |
+| Create U (UDT Tranfr cell) | [`0xe53032ef…12ee83f2`](https://pudge.explorer.nervos.org/transaction/0xe53032ef174c25c9cb8ba70f6b8d2eec188b3dd24a9f8b55be7e0b0012ee83f2) | 23129704 | 14227+1452/1800 | 1,000,000 xUDT, deadline 14228+161/200 |
+| Recipient claim U (after deadline) | [`0x768b1088…dc1e26ba`](https://pudge.explorer.nervos.org/transaction/0x768b1088803052a36bc18ea4160ba868e0293c40078dc111410a162fdc1e26ba) | 23135135 | 14230+1483/1800 | 200 CKB capacity refunded to owner at the anchor output; 1,000,000 xUDT to recipient; `since 0x2000c800a1003794`; authorized by a recipient-locked input |
+
+U was confirmed no-longer-live immediately after being claimed.
+
+**Not re-run here:** the `multisig` phase (non-`secp256k1_blake160` owner
+lock). It was not part of this request. Its last run, against the identical
+contract source, is in the v2.1 section below.
+
+---
+
+## v2.1 run: cross-lock-group refund fix, issue #1 (superseded — binary not reproducible)
+
+> Same contract source as the current run above, but against the earlier
+> deployment (`code_hash 0xc1f89f48…`), whose binary couldn't be rebuilt
+> byte-for-byte from a clean tree (`docs/deployment.md`). Kept as history.
 
 Run on CKB testnet (Pudge) on 2026-11-18/19 against the deployed v2.1 lock
 (`code_hash 0xc1f89f48d3a7ffb3ba31958499ac8b3c8ff376bbaae8017d15420abef2c8fb99`,

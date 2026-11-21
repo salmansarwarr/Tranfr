@@ -10,7 +10,10 @@ on:
 jobs:
   contract:
     name: Contract build and Rust tests
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: the C parts of the build use the runner's
+    # clang-14/llvm-14 packages, and the hash check below needs the same ones
+    # every time (ubuntu-22.04's match the build recorded in docs/deployment.md).
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       # Pinned to the exact compiler the recorded deployment artifact
@@ -23,12 +26,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           targets: riscv64imac-unknown-none-elf
+      # Only downloaded crate sources are cached, not target/, so the
+      # contract below is always compiled from scratch — the hash check is
+      # meant to show a clean build reproduces the deployed bytes.
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       # Builds the tranfr-lock release binary the Rust tests load via
       # ckb-testtool (deploy_cell_by_name). Calls the contract's own
@@ -36,9 +41,36 @@ jobs:
       # the top-level Makefile's single-contract path always also tries
       # `cargo build -p tranfr-lock-sim`, which fails because no
       # native-simulators/tranfr-lock-sim crate exists in this repo.
+      # CLANG pinned explicitly: scripts/find_clang otherwise prefers any
+      # clang 16+ it finds over 14, so the choice would depend on the image.
       - run: mkdir -p build/release && make -e -C contracts/tranfr-lock build
         env:
           BUILD_DIR: build/release
+          CLANG: clang-14
+      # Fails the job if this checkout's build doesn't reproduce the binary
+      # deployed on testnet (docs/deployment.md). Update both values together
+      # with docs/deployment.md, scripts/deploy.ts and sdk/src/config.ts on
+      # any redeploy. The data hash is computed with CKB's own blake2b-256
+      # (personalization "ckb-default-hash"), which is what the chain records.
+      - name: Verify artifact matches the deployed binary
+        env:
+          EXPECTED_SHA256: 95c715892d1932c7b7bde737e775bf748494380991de8b5cb1b792ecdc036e8f
+          EXPECTED_DATA_HASH: "0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493"
+        run: |
+          actual_sha256=$(sha256sum build/release/tranfr-lock | cut -d' ' -f1)
+          actual_data_hash=$(python3 -c "import hashlib,sys; print('0x'+hashlib.blake2b(open(sys.argv[1],'rb').read(), digest_size=32, person=b'ckb-default-hash').hexdigest())" build/release/tranfr-lock)
+          echo "sha256:    $actual_sha256 (expected $EXPECTED_SHA256)"
+          echo "data_hash: $actual_data_hash (expected $EXPECTED_DATA_HASH)"
+          test "$actual_sha256" = "$EXPECTED_SHA256" || { echo "::error::sha256 differs from the deployed binary"; exit 1; }
+          test "$actual_data_hash" = "$EXPECTED_DATA_HASH" || { echo "::error::data hash differs from the deployed binary"; exit 1; }
+      # Uploaded even when the hash check fails, so a drifted build can be
+      # diffed against the deployed bytes.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tranfr-lock-${{ github.sha }}
+          path: build/release/tranfr-lock
+          if-no-files-found: ignore
       - run: cargo test --workspace
 
   sdk:
@@ -73,7 +105,7 @@ jobs:
         working-directory: demo
       # The lifecycle spec is excluded: it spends real testnet CKB and needs
       # funder keys. Run it by hand (see demo/e2e/lifecycle.spec.ts).
-      - run: npm run e2e -- e2e/wallet-mode.spec.ts e2e/copy-address.spec.ts
+      - run: npm run e2e -- e2e/wallet-mode.spec.ts e2e/copy-address.spec.ts e2e/heartbeat-recipient.spec.ts
         working-directory: demo
       - uses: actions/upload-artifact@v4
         if: failure()

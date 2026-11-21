@@ -361,25 +361,63 @@ test("renewTranfr can change the recipient", async () => {
   assert.notEqual(newArgs.recipientLockHashPrefix, oldRecipientLockHashPrefix);
 });
 
-test("renewTranfr authorizes with the owner's matching address, not just any address the signer reports", async () => {
+/** True when some input of `tx` is locked to exactly `lock` — what the on-chain role check needs. */
+function hasInputLockedTo(tx: ccc.Transaction, lock: ccc.Script): boolean {
+  return tx.inputs.some((input) => input.cellOutput?.lock.eq(lock));
+}
+
+// Both of the signer's addresses hold a spendable cell, and the one that
+// does NOT match the policy's role is reported first. Selecting "any input
+// the signer can spend" (CCC's completeInputsAddOne over every address) picks
+// that one, which the lock then rejects; these fail against that behavior.
+test("renewTranfr with a two-address signer adds an input locked to the owner, not the first address's cell", async () => {
   const genericClient = new ccc.ClientPublicTestnet();
   const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, genericClient);
-  const decoyScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, genericClient);
+  const otherScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, genericClient);
   const cell = buildTranfrCell({
     ownerLockHashPrefix: lockHashPrefix(ownerScript),
-    recipientLockHashPrefix: dummyLockHashPrefix(0x22),
+    recipientLockHashPrefix: lockHashPrefix(otherScript),
     deadlineSince: packSince(EPOCH_FRACTION_FLAG, 100n, 0n, 1n),
   });
 
-  // Only the owner's own address has a spendable cell; the decoy (reported first) has none.
-  const rpcClient = new TestClient([200n, 0n, 1n], [walletCell(ownerScript)], [50n, 0n, 1n]) as unknown as ccc.Client;
-  const ownerSigner = new MultiAddressSigner(rpcClient, OWNER_PRIVATE_KEY, decoyScript);
+  const rpcClient = new TestClient(
+    [200n, 0n, 1n],
+    [walletCell(otherScript, 500_00000000n, 0xa1), walletCell(ownerScript, 500_00000000n, 0xa2)],
+    [50n, 0n, 1n],
+  ) as unknown as ccc.Client;
+  // Controls both addresses (it holds the recipient's address too), reports the recipient's first.
+  const ownerSigner = new MultiAddressSigner(rpcClient, OWNER_PRIVATE_KEY, otherScript);
+  assert.ok((await ownerSigner.getAddressObjs())[0].script.eq(otherScript), "decoy must be reported first");
   const client = new TranfrClient({ client: rpcClient });
 
   const tx = await client.renewTranfr({ cell, ownerSigner, newDurationEpochs: 10n });
 
-  const authInput = authorizingInput(tx, cell.cellOutput.lock);
-  assert.ok(authInput?.lock.eq(ownerScript), "must authorize with the owner-matching address, not the decoy");
+  assert.ok(hasInputLockedTo(tx, ownerScript), "the renewal must carry an input locked to the policy's owner");
+});
+
+test("buildRecoveryClaim with a two-address signer adds an input locked to the recipient, not the first address's cell", async () => {
+  const genericClient = new ccc.ClientPublicTestnet();
+  const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, genericClient);
+  const recipientScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, genericClient);
+  const cell = buildTranfrCell({
+    ownerLockHashPrefix: lockHashPrefix(ownerScript),
+    recipientLockHashPrefix: lockHashPrefix(recipientScript),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 540n, 0n, 1n),
+  });
+
+  const rpcClient = new TestClient([540n, 0n, 1n], [
+    walletCell(ownerScript, 500_00000000n, 0xb1),
+    walletCell(recipientScript, 500_00000000n, 0xb2),
+  ]) as unknown as ccc.Client;
+  // Controls both addresses, reports the owner's first: an owner-locked input
+  // would satisfy the owner path's check, not the recipient's.
+  const recipientSigner = new MultiAddressSigner(rpcClient, RECIPIENT_PRIVATE_KEY, ownerScript);
+  assert.ok((await recipientSigner.getAddressObjs())[0].script.eq(ownerScript), "decoy must be reported first");
+  const client = new TranfrClient({ client: rpcClient });
+
+  const tx = await client.buildRecoveryClaim({ cell, recipientSigner });
+
+  assert.ok(hasInputLockedTo(tx, recipientScript), "the claim must carry an input locked to the policy's recipient");
 });
 
 test("renewTranfr rejects an owner signer whose addresses don't include the policy's owner lock", async () => {

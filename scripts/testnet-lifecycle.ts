@@ -8,13 +8,13 @@
  *   TRANFR_KEYS=keys.json TRANFR_LOG=log.json tsx scripts/testnet-lifecycle.ts multisig
  *
  * keys.json: { funder, owner, recipient }, each { privateKey, address }.
- * The funder pays for creating cells (the demo's connected wallet); owner and
- * recipient need no funds for the plain (start/finish) flow — this version of
- * the lock has no witness of its own to sign, but the owner/recipient signer
- * must still supply at least one of their own cells as an authorizing input
- * (docs/spec.md), which the SDK (`completeInputsAddOne`) takes from the Tranfr
- * cell itself if nothing else is available only when that signer also funds
- * the spend; otherwise the signer needs a small cell of its own. The `udt`
+ * The funder pays for creating cells (the demo's connected wallet). The lock
+ * has no witness of its own to sign, so every renew/reclaim/claim must carry
+ * an input locked to that role's own address (docs/spec.md), which the SDK
+ * selects from the role's cells — so `start` first funds the owner and the
+ * recipient with one plain cell each from the funder. That makes the run work
+ * with brand-new, empty role addresses, instead of relying on addresses
+ * left funded by an earlier run. The `udt`
  * phase is the typed-cell lifecycle (docs/spec.md §5.1): it funds the
  * recipient once (the recipient brings capacity for the token cell, since the
  * claim returns the cell's whole capacity to the owner), mints a testnet xUDT
@@ -42,6 +42,7 @@ import fs from "node:fs";
 import { TranfrClient, decodeArgs } from "../sdk/src/index.js";
 
 const CELL_CAPACITY = ccc.fixedPointFrom(200);
+const ROLE_FUNDING = ccc.fixedPointFrom(200);
 const DURATION_EPOCHS = 1n;
 const EXPLORER = "https://pudge.explorer.nervos.org/transaction/";
 
@@ -214,6 +215,45 @@ function authorizingInputLock(tx: ccc.Transaction, tranfrLock: ccc.Script): ccc.
 async function start() {
   const log = loadLog();
   const funder = new ccc.SignerCkbPrivateKey(client, keys.funder.privateKey);
+
+  // Each role needs one spendable cell of its own to authorize its spends;
+  // every spend returns that cell's value to the role as change, so one is
+  // enough for the whole run. Roles that already hold CKB (keys reused from
+  // an earlier run) are left alone rather than topped up again.
+  const fundStep = "fund owner and recipient (role addresses)";
+  const toFund = done(log, fundStep) || log.pending[fundStep]
+    ? []
+    : (
+        await Promise.all(
+          (["owner", "recipient"] as const).map(async (role) => {
+            const signer = role === "owner" ? ownerSigner : recipientSigner;
+            return (await signer.getBalance()) === 0n ? role : undefined;
+          }),
+        )
+      ).filter((role): role is "owner" | "recipient" => role !== undefined);
+  if (toFund.length === 0 && !done(log, fundStep) && !log.pending[fundStep]) {
+    record(log, fundStep, { detail: { skipped: "owner and recipient already hold CKB" } });
+  }
+  await sendStep(
+    log,
+    fundStep,
+    async () => {
+      const tx = ccc.Transaction.from({
+        outputs: await Promise.all(
+          toFund.map(async (role) => ({
+            lock: await identity(role === "owner" ? ownerSigner : recipientSigner),
+            capacity: ROLE_FUNDING,
+          })),
+        ),
+        outputsData: toFund.map(() => "0x"),
+      });
+      await tx.completeInputsByCapacity(funder);
+      await tx.completeFeeBy(funder);
+      return funder.sendTransaction(tx);
+    },
+    async () =>
+      Object.fromEntries(toFund.map((role) => [role, `${ccc.fixedPointToString(ROLE_FUNDING)} CKB to ${keys[role].address}`])),
+  );
 
   for (const name of ["A", "B", "C"]) {
     await sendStep(

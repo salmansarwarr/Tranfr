@@ -1,3 +1,15 @@
+SUPERSEDED — this record was wrong; kept unedited for history.
+================================================================
+This "rebuild" reused a cached target/ directory (0.13s build — nothing was
+recompiled) and the claim below that it independently verified the deployed
+binary does not hold. A genuinely clean build (`cargo clean`, no scope, then
+rebuild) of the same unchanged contract source produced a DIFFERENT binary.
+See docs/evidence/tranfr-lock-rebuild-6e44d3c.txt for the first real clean
+build, docs/evidence/tranfr-lock-reproducible-build.txt for the reproducible
+build now deployed, and docs/deployment.md for the redeployment. Left below exactly as
+originally written, as the record of the mistake.
+================================================================
+
 Independent rebuild comparison — tranfr-lock contract binary
 ==============================================================
 

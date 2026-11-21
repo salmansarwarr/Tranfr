@@ -7,13 +7,15 @@ const DEFAULT_RPC_URL = "https://testnet.ckb.dev/";
 const EXPECTED_GENESIS_HASH = "0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606";
 const EXPECTED_BINARY_PATH = "build/release/tranfr-lock";
 // Binary with input-presence authorization (docs/spec.md): no witness, no
-// on-chain signature verification, so this is much smaller than every prior
-// binary. Superseded values (signature-based, typed-cell-refund binary):
-// size 109992, sha256 71e3aaa4cc0612bdc616b0ce2da5a2d7cc80a365458c2320db32ab5a0ab3dcc9,
-// data hash 0xf580ce5698d42198a615c4f582e4d24fd39fbb1109460980a070babe750b0a59.
-const EXPECTED_SIZE = 41096;
-const EXPECTED_SHA256 = "3e3d91e0553412e6f33b2de0dab4767a166fc2f1e8522be7aeb3ea7762400bb7";
-const EXPECTED_DATA_HASH = "0x83aab22191e0d0a4bf57c04c4aeb28d1eb368b4904e9a39c05333e2c0bb8e5b2";
+// on-chain signature verification. Built with the path remapping in
+// contracts/tranfr-lock/Makefile, which makes it independent of the builder's
+// home directory, checkout path and rustup toolchain directory name — earlier
+// binaries embedded those paths in panic-location strings and could not be
+// reproduced on any other machine. docs/deployment.md lists every superseded
+// value and docs/evidence/ has the clean-build records.
+const EXPECTED_SIZE = 40848;
+const EXPECTED_SHA256 = "95c715892d1932c7b7bde737e775bf748494380991de8b5cb1b792ecdc036e8f";
+const EXPECTED_DATA_HASH = "0xb4171af7b8293e3e702cd0b2df5fac861717011381e2909aa66d3f36c0d25493";
 
 interface CliOptions {
   binaryPath: string;
@@ -22,6 +24,8 @@ interface CliOptions {
   dryRun: boolean;
   updateDocs: boolean;
   generateKey: boolean;
+  /** Existing Type ID code cell to replace in place (keeps its code_hash). */
+  upgrade?: { txHash: string; index: number };
 }
 
 function parseArgs(): CliOptions {
@@ -49,6 +53,19 @@ function parseArgs(): CliOptions {
       options.generateKey = true;
     } else if (arg === "--no-update-docs") {
       options.updateDocs = false;
+    } else if (arg === "--upgrade") {
+      // Never fall through to a fresh deployment because the value was forgotten:
+      // that would lock ~41k CKB in a new cell and mint a new code_hash.
+      if (i + 1 >= args.length) {
+        console.error("[!] --upgrade expects <txHash>:<index>");
+        process.exit(1);
+      }
+      const [txHash, index] = args[++i].split(":");
+      if (!/^0x[0-9a-fA-F]{64}$/.test(txHash) || !/^\d+$/.test(index ?? "")) {
+        console.error("[!] --upgrade expects <txHash>:<index>");
+        process.exit(1);
+      }
+      options.upgrade = { txHash, index: Number(index) };
     } else if (arg === "--help" || arg === "-h") {
       console.log(`
 Tranfr Testnet Deployment Script
@@ -63,6 +80,9 @@ Options:
   --rpc <url>                 CKB RPC endpoint (default: ${DEFAULT_RPC_URL})
   --dry-run                   Validate environment and binary without broadcasting
   --no-update-docs            Do not update docs/deployment.md on success
+  --upgrade <txHash:index>    Replace the binary in an existing Type ID code cell
+                              owned by this key; keeps its code_hash and reuses
+                              its capacity
   -h, --help                  Show this help message
       `);
       process.exit(0);
@@ -98,7 +118,7 @@ function updateDeploymentDocs(params: {
   const explorer = `https://pudge.explorer.nervos.org/transaction/${params.txHash}`;
   const content = fs.readFileSync(docPath, "utf-8");
   const updated = content
-    .replace(/## Status: .*/, `## Status: DEPLOYED (Testnet) — typed-cell refund-rule binary`)
+    .replace(/## Status: .*/, `## Status: DEPLOYED (Testnet) — size ${params.size} bytes, data hash ${params.dataHash}`)
     .replace(
       /\| Network \/ Genesis \| .*/,
       `| Network / Genesis | \`${params.network}\` (\`${params.genesisHash}\`) |`
@@ -118,6 +138,81 @@ function updateDeploymentDocs(params: {
 
   fs.writeFileSync(docPath, updated, "utf-8");
   console.log(`[+] docs/deployment.md successfully updated with deployment results.`);
+}
+
+/**
+ * Type ID upgrade: spends the existing code cell and recreates it with the
+ * same lock and the same Type ID type script but the new binary, so its
+ * type hash (the `code_hash` every Tranfr cell references) is unchanged. The
+ * Type ID script allows this because exactly one input and one output carry
+ * that type; the old cell's capacity funds the new one, and any excess comes
+ * back to the deployer as change.
+ */
+async function upgradeCodeCell(params: {
+  client: ccc.Client;
+  signer: ccc.SignerCkbPrivateKey;
+  deployerLock: ccc.Script;
+  binary: Buffer;
+  dataHash: string;
+  requiredCapacity: bigint;
+  options: CliOptions;
+}) {
+  const { client, signer, deployerLock, binary, dataHash, requiredCapacity, options } = params;
+  const outPoint = options.upgrade!;
+  const typeIdTemplate = await client.getKnownScript(ccc.KnownScript.TypeId);
+
+  console.log(`\n4. Upgrading Type ID code cell ${outPoint.txHash}:${outPoint.index}...`);
+  const oldCell = await client.getCellLive(outPoint, true);
+  if (!oldCell) throw new Error("That code cell is not live (wrong out point, or already upgraded/spent)");
+  if (!oldCell.cellOutput.lock.eq(deployerLock)) {
+    throw new Error("That code cell is not locked to this key; only its owner can upgrade it");
+  }
+  const typeScript = oldCell.cellOutput.type;
+  if (!typeScript || typeScript.codeHash !== typeIdTemplate.codeHash || typeScript.hashType !== typeIdTemplate.hashType) {
+    throw new Error("That cell has no Type ID type script; it can't be upgraded in place");
+  }
+  const codeHash = typeScript.hash();
+  console.log(`   Current code_hash (kept): ${codeHash}`);
+  const oldDataHash = ccc.hashCkb(oldCell.outputData);
+  console.log(`   Old binary data hash:     ${oldDataHash} (${ccc.bytesFrom(oldCell.outputData).length} bytes)`);
+  console.log(`   New binary data hash:     ${dataHash} (${binary.length} bytes)`);
+  if (oldDataHash === dataHash) {
+    console.log("   [i] The code cell already holds this binary; nothing to do.");
+    process.exit(0);
+  }
+
+  const tx = ccc.Transaction.from({
+    inputs: [{ previousOutput: oldCell.outPoint, cellOutput: oldCell.cellOutput, outputData: oldCell.outputData }],
+    outputs: [{ lock: deployerLock, type: typeScript, capacity: requiredCapacity }],
+    outputsData: [ccc.hexFrom(binary)],
+  });
+  await tx.completeFeeBy(signer, 1000);
+
+  if (options.dryRun) {
+    console.log(`\n[i] Dry-run enabled. Upgrade tx built (${tx.inputs.length} inputs, ${tx.outputs.length} outputs). Skipping broadcast.`);
+    process.exit(0);
+  }
+
+  console.log("\n5. Broadcasting upgrade transaction...");
+  const txHash = await signer.sendTransaction(tx);
+  console.log(`   Tx Hash: ${txHash}`);
+  console.log(`   Explorer: https://pudge.explorer.nervos.org/transaction/${txHash}`);
+  await client.waitTransaction(txHash);
+  console.log("   [✓] Confirmed on-chain.");
+
+  console.log("\n==================================================");
+  console.log("              UPGRADE SUCCESSFUL                  ");
+  console.log("==================================================");
+  console.log(`New cell dep:        ${txHash}:0 (dep_type code)`);
+  console.log(`code_hash (Type ID): ${codeHash} (unchanged)`);
+  console.log(`data_hash:           ${dataHash}`);
+  console.log("==================================================");
+  // The code_hash didn't change but the cell dep did: the old out point is now
+  // spent, so every SDK/demo spend fails until the config points here.
+  console.log("\n[!] Required follow-up — the old cell dep is spent, so until these point at the new one");
+  console.log("    every SDK/demo transaction is rejected:");
+  console.log(`    - sdk/src/config.ts  TRANFR_TESTNET_CONFIG.cellDep.outPoint.txHash = "${txHash}"`);
+  console.log("    - docs/deployment.md, docs/spec.md §8, README.md deployment tables");
 }
 
 async function main() {
@@ -149,7 +244,8 @@ async function main() {
   const resolvedBinaryPath = path.resolve(options.binaryPath);
   if (!fs.existsSync(resolvedBinaryPath)) {
     console.error(`[!] Binary not found at: ${resolvedBinaryPath}`);
-    console.error(`    Run 'make build CONTRACT=tranfr-lock' first.`);
+    console.error(`    Build it first (docs/deployment.md, "Build artifact"):`);
+    console.error(`    cargo clean && mkdir -p build/release && CLANG=clang-14 BUILD_DIR=build/release make -e -C contracts/tranfr-lock build`);
     process.exit(1);
   }
 
@@ -162,6 +258,17 @@ async function main() {
   console.log(`   Size:    ${binary.length} bytes ${binary.length === EXPECTED_SIZE ? "✓ (matches recorded)" : "(! size differs)"}`);
   console.log(`   SHA256:  ${sha256Hash} ${sha256Hash === EXPECTED_SHA256 ? "✓" : "(!)"}`);
   console.log(`   Blake2b: ${dataHash} ${dataHash === EXPECTED_DATA_HASH ? "✓" : "(!)"}`);
+
+  // An upgrade swaps the code behind every existing Tranfr cell, and a fresh
+  // deploy publishes whatever is on disk, so neither may broadcast a binary
+  // other than the one recorded here (and checked by CI). Shipping a new
+  // version means rebuilding from clean and updating these constants first.
+  const verified = sha256Hash === EXPECTED_SHA256 && dataHash === EXPECTED_DATA_HASH;
+  if (!verified && !options.dryRun) {
+    console.error("\n[!] This binary does not match EXPECTED_SHA256 / EXPECTED_DATA_HASH; refusing to broadcast.");
+    console.error("    Rebuild from clean (docs/deployment.md), or update the constants (and CI) for a new version.");
+    process.exit(1);
+  }
 
   // 2. Connect to RPC and verify testnet identity
   console.log("\n2. Connecting to CKB Network:");
@@ -195,6 +302,10 @@ async function main() {
     console.log(`   Identity:     ✓ Confirmed official CKB Testnet (Pudge)`);
   } else {
     console.warn(`   [!] Warning: Genesis hash does not match expected official testnet!`);
+    if (options.upgrade) {
+      console.error("   [!] Refusing to upgrade a code cell on an unrecognized network.");
+      process.exit(1);
+    }
   }
 
   // 3. Check for private key
@@ -241,6 +352,11 @@ async function main() {
   const requiredCapacity = BigInt(cellOccupiedBytes) * 100_000_000n;
 
   console.log(`   Required Cell Capacity: ${formatCkb(requiredCapacity)} (${cellOccupiedBytes} bytes)`);
+
+  if (options.upgrade) {
+    await upgradeCodeCell({ client, signer, deployerLock, binary, dataHash, requiredCapacity, options });
+    return;
+  }
 
   if (balance < requiredCapacity) {
     console.error(`\n[!] Insufficient balance:`);

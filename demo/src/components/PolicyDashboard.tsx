@@ -240,7 +240,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                 <span className="asset-amount">{formatCkb(status.cell.cellOutput.capacity)}</span>
                 <span className="asset-denomination">CKB</span>
               </strong>
-              <span>Cell · time-lock + cheque-lock 🔒</span>
+              <span>Cell · time-lock + input-presence authorization 🔒</span>
               {claimable ? (
                 <b className="claimable-flag">Recipient can claim</b>
               ) : (
