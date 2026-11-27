@@ -96,6 +96,8 @@ export function CreateScreen(props: CreateScreenProps) {
   // create() sends its change there, so a new policy always leaves one, but
   // say so when that address is empty now (balances count plain cells only).
   const ownerAddressEmpty = current !== undefined && current[0] === 0n && (totalBalance ?? 0n) > 0n;
+  // The change cell create() leaves there is at least the smallest cell that lock can hold.
+  const ownerMinCellCkb = account ? ccc.CellOutput.from({ capacity: 0, lock: account.primary.script }).occupiedSize : 0;
 
   const capacityNumber = Number(capacity);
   const durationNumber = Number(duration);
@@ -131,7 +133,9 @@ export function CreateScreen(props: CreateScreenProps) {
       });
       await tx.completeInputsByCapacity(account.signer);
       // Change goes to the owner address, not just the wallet's recommended
-      // one: CCC always adds a change cell of at least 61 CKB, which leaves
+      // one: CCC always adds a change cell, sized at least to the smallest
+      // cell that lock can hold (CellOutput.occupiedSize: 61 CKB for
+      // secp256k1, 63 for Omnilock), which leaves
       // the plain owner-address cell later renewals and reclaims spend to
       // authorize themselves, even if every input came from another address.
       await tx.completeFeeChangeToLock(account.signer, ownerLock);
@@ -256,7 +260,8 @@ export function CreateScreen(props: CreateScreenProps) {
                   <p className="hint owner-address-hint">
                     The address that will own this policy ({shortHex(account.primary.address, 10)}) holds no CKB of
                     its own yet; this wallet&rsquo;s funds are on its other addresses. Renewing and reclaiming need a
-                    plain CKB cell at that exact address, so deploying sends its change (at least 61 CKB) there.
+                    plain CKB cell at that exact address, so deploying sends its change (at least {ownerMinCellCkb} CKB, the smallest cell
+                    that address can hold) there.
                     Keep a cell at that address for as long as you renew.
                   </p>
                 )}

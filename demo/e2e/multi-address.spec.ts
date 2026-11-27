@@ -231,6 +231,10 @@ test("CreateScreen: a wallet funded only on another address still leaves the own
   await connectTestWallet(page);
 
   await expect(page.locator(".owner-address-hint")).toContainText("holds no CKB of its own yet");
+  // An Omnilock cell occupies 63 CKB (22-byte args), not the 61 of a secp256k1 one.
+  const ownerMinCell = ccc.CellOutput.from({ capacity: 0, lock: omnilock }).occupiedSize;
+  expect(ownerMinCell).toBe(63);
+  await expect(page.locator(".owner-address-hint")).toContainText("at least 63 CKB, the smallest cell");
   await page.locator("#recipient").fill(addressOf(recipient));
   await page.getByRole("button", { name: "Deploy policy → ACTIVE", exact: true }).click();
   await expect(page.locator(".ledger-entry", { hasText: "Tranfr cell created." })).toBeVisible({ timeout: 30_000 });
@@ -242,7 +246,7 @@ test("CreateScreen: a wallet funded only on another address still leaves the own
     (output, i) => output.lock.eq(omnilock) && !output.type && create.outputsData[i] === "0x",
   );
   expect(ownerCells, "a plain cell at the owner address, for later renewals to authorize with").toHaveLength(1);
-  expect(ownerCells[0].capacity >= ccc.fixedPointFrom(61)).toBe(true);
+  expect(ownerCells[0].capacity >= ccc.fixedPointFrom(ownerMinCell)).toBe(true);
 
   const heartbeat = page.getByRole("button", { name: "Send heartbeat", exact: true });
   await expect(heartbeat).toBeEnabled({ timeout: 30_000 });

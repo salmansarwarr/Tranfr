@@ -109,6 +109,32 @@ the diagnostic shows a running page reconnecting and updating by itself after
 the 2026-11-20 incident. `demo/e2e/lifecycle.spec.ts` now waits for the
 deadline from Node and opens the pages afterwards.
 
+The rows above predate the change that makes create send its change to the
+owner address (`completeFeeChangeToLock`); that run used `completeFeeBy`, and
+its owner wallet was funded on the owner address itself. The run below covers
+the new create flow.
+
+### Owner wallet funded only on another address (`owner-funding`)
+
+Run on 2026-11-28 (`PHASE=owner-funding`) with the working tree that adds
+change-to-owner, against the same v2.2 deployment. A fresh test wallet was funded
+**only on its PW-lock address**, not on the Omnilock address that owns new
+policies, so the owner address started with no cells at all. The demo showed
+the empty-owner-address notice ("at least 63 CKB": an Omnilock cell is 8 + 32
++ 1 + 22 bytes). Each check below was read back from the chain by the spec.
+
+| Role | Address |
+|---|---|
+| Owner (recommended, Omnilock) | `ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgjlqrsadmuc9jsxtkledrn0xkdpzpkq7qdqqtfnxq7` |
+| Same wallet's PW-lock address (the only one funded) | `ckt1qpvvtay34wndv9nckl8hah6fzzcltcqwcrx79apwp2a5lkd07fdxxq0cqu8twlxpv5pjah7tgume4nggsds8srggn4ce3` |
+
+| Step (who clicks) | Tx | Detail |
+|---|---|---|
+| Fund the PW-lock address only (setup) | [`0x681b7da9…12ec84ad`](https://pudge.explorer.nervos.org/transaction/0x681b7da92f248933d4ac11430af76af07ea3d50471e5102e76ca163b12ec84ad) | 500 CKB; owner-address balance checked to be 0 |
+| Owner: create | [`0x6885929c…f865b600`](https://pudge.explorer.nervos.org/transaction/0x6885929c74f897c3ebda6c6ae627263fc012f2b4eae58a0593f17deaf865b600) | 200 CKB policy; every input from the PW-lock address; change cell of 299.99981129 CKB, plain, at the **owner** address (output 1) |
+| Owner: renew (Send heartbeat) | [`0xd0471912…7a7b468b`](https://pudge.explorer.nervos.org/transaction/0xd04719124c5bfd82de0defde4726283304c9f9784aeb9e95664b77de7a7b468b) | authorized by an owner-address (Omnilock) input |
+| Owner: reclaim | [`0x219d1ef7…c836f0ce`](https://pudge.explorer.nervos.org/transaction/0x219d1ef7ddca8db1890af884c8e8c85c2a827edbbe384392ec31f979c836f0ce) | spends the renewed cell, authorized by an owner-address input |
+
 ---
 
 ## Reproducible-build run: v2.1 source, fresh role addresses (superseded — pre-v2.2 binary)

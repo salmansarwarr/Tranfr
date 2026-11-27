@@ -215,8 +215,11 @@ Renewing, reclaiming and claiming each need a little CKB in the acting
 wallet, because an input from that wallet's own address is what authorizes
 the spend. For the owner that means a plain CKB cell at the policy's owner
 address itself, not just anywhere in the wallet; creating a policy sends its
-change (at least 61 CKB) to that address, so one exists even when the wallet's
-funds were on its other addresses (`demo/e2e/multi-address.spec.ts`).
+change to that address, so one exists even when the wallet's funds were on its
+other addresses (`demo/e2e/multi-address.spec.ts`). That change cell is at
+least the smallest cell the owner's lock can hold, which depends on the lock:
+61 CKB for a standard secp256k1 address, 63 CKB for the Omnilock address
+CCC's MetaMask path uses.
 
 It has two screens, following the `create-tranfr-policy` design prototype: a
 **Create recovery policy** form (your wallet, recipient address, amount,

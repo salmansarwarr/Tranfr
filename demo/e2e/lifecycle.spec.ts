@@ -4,6 +4,7 @@ import { ccc } from "@ckb-ccc/connector-react";
 import fs from "node:fs";
 import path from "node:path";
 import { installTestWallet } from "./test-wallet";
+import { testWalletAddresses } from "./fixtures";
 
 /**
  * Click-through of the demo against CKB testnet with two wallets, one per role,
@@ -12,6 +13,14 @@ import { installTestWallet } from "./test-wallet";
  *
  *   E2E_DIR=<dir> FUNDER_KEYS=<keys.json> PHASE=start  npx playwright test e2e/lifecycle.spec.ts
  *   E2E_DIR=<dir>                         PHASE=finish npx playwright test e2e/lifecycle.spec.ts
+ *
+ *   E2E_DIR=<dir> FUNDER_KEYS=<keys.json> PHASE=owner-funding npx playwright test e2e/lifecycle.spec.ts
+ *
+ * `owner-funding` (standalone, no waiting): a fresh wallet funded only on its
+ * PW-lock address — not the recommended Omnilock address that owns new
+ * policies — creates a policy, then renews and reclaims it. It checks on
+ * chain that create() left a plain change cell at the owner address and that
+ * the renewal and reclaim spend owner-address inputs.
  *
  * `start`: the owner's wallet creates cells A, B and C naming the recipient
  * wallet's address, with a 1-epoch deadline, renews A and reclaims C; the
@@ -310,4 +319,79 @@ test("finish: the recipient's wallet claims A, the owner's wallet reclaims B, af
   );
   await owner.context.close();
   await recipient.context.close();
+});
+
+test("owner-funding: a wallet funded only on another address creates, renews and reclaims", async ({ browser }) => {
+  test.skip(PHASE !== "owner-funding", "run with PHASE=owner-funding");
+  test.setTimeout(60 * 60_000);
+  fs.mkdirSync(DIR, { recursive: true });
+  if (fs.existsSync(LOG())) throw new Error(`${LOG()} exists; use a fresh E2E_DIR`);
+  const key = secp256k1.utils.randomSecretKey();
+  fs.writeFileSync(KEYS(), JSON.stringify({ owner: ccc.hexFrom(key) }), { mode: 0o600 });
+  const log = loadLog();
+  const client = new ccc.ClientPublicTestnet();
+  const [omnilock, , pwLock] = await testWalletAddresses(key);
+  const pwAddress = ccc.Address.fromScript(pwLock, client).toString();
+  // Any address works as recipient here; nobody claims.
+  const recipient = ccc.Address.fromScript(
+    (await new ccc.SignerCkbPrivateKey(client, secp256k1.utils.randomSecretKey()).getAddressObjSecp256k1()).script,
+    client,
+  ).toString();
+
+  const owner = await openWallet(browser, "owner", key);
+  expect(owner.address, "the owner address is the wallet's recommended (Omnilock) one").toBe(
+    ccc.Address.fromScript(omnilock, client).toString(),
+  );
+  log.addresses = { owner: owner.address, ownerPwLock: pwAddress, recipient };
+  record(log, "fund ONLY the wallet's PW-lock address (setup)", await fundAddress(pwAddress, 500));
+  expect(await client.getBalanceSingle(omnilock), "owner address starts empty").toBe(0n);
+  await owner.page.reload();
+  await connect(owner.page);
+  await expect(owner.page.locator(".wallet-balance")).toContainText("500 CKB", { timeout: 120_000 });
+  await expect(owner.page.locator(".owner-address-hint")).toContainText("at least 63 CKB", { timeout: 60_000 });
+  await shot(owner.page, "of-01-owner-address-empty");
+
+  await owner.page.getByLabel("Enter recipient address").fill(recipient);
+  await owner.page.getByLabel("Amount to protect (CKB)").fill("200");
+  await owner.page.getByRole("button", { name: "Deploy policy → ACTIVE", exact: true }).click();
+  const createHash = await awaitActivity(owner.page, "Tranfr cell created.");
+  record(log, "create (owner's wallet, funds from PW-lock only)", createHash);
+  const create = (await client.getTransaction(createHash))!.transaction;
+  const inputLocks = await Promise.all(
+    create.inputs.map(async (input) => (await client.getCell(input.previousOutput))!.cellOutput.lock),
+  );
+  expect(inputLocks.every((lock) => lock.eq(pwLock)), "every create input is from the PW-lock address").toBe(true);
+  const change = create.outputs.findIndex((o, i) => o.lock.eq(omnilock) && !o.type && create.outputsData[i] === "0x");
+  expect(change, "create leaves a plain cell at the owner address").toBeGreaterThanOrEqual(0);
+  expect(create.outputs[change].capacity >= ccc.fixedPointFrom(63)).toBe(true);
+  record(
+    log,
+    "chain check: create's change cell is at the owner address",
+    undefined,
+    `${ccc.fixedPointToString(create.outputs[change].capacity)} CKB at output ${change}`,
+  );
+  await shot(owner.page, "of-02-created");
+
+  await owner.page.getByRole("button", { name: "Send heartbeat", exact: true }).click();
+  const renewHash = await awaitActivity(owner.page, "Renew committed.");
+  record(log, "renew (owner's wallet, Send heartbeat)", renewHash);
+  const renew = (await client.getTransaction(renewHash))!.transaction;
+  const renewInputLocks = await Promise.all(
+    renew.inputs.map(async (input) => (await client.getCell(input.previousOutput))!.cellOutput.lock),
+  );
+  expect(renewInputLocks.some((lock) => lock.eq(omnilock)), "renewal is authorized by an owner-address input").toBe(true);
+  await expect(owner.page.locator(".active-badge")).toHaveText("ACTIVE", { timeout: 120_000 });
+
+  await owner.page.getByRole("button", { name: "Reclaim assets", exact: true }).click();
+  await expect(owner.page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
+  const reclaimHash = await latestTxTo(owner.address);
+  record(log, "reclaim (owner's wallet)", reclaimHash);
+  const reclaim = (await client.getTransaction(reclaimHash))!.transaction;
+  const reclaimInputLocks = await Promise.all(
+    reclaim.inputs.map(async (input) => (await client.getCell(input.previousOutput))!.cellOutput.lock),
+  );
+  expect(reclaimInputLocks.some((lock) => lock.eq(omnilock)), "reclaim is authorized by an owner-address input").toBe(true);
+  expect(reclaim.inputs.some((input) => input.previousOutput.txHash === renewHash)).toBe(true);
+  await shot(owner.page, "of-03-reclaimed");
+  await owner.context.close();
 });
