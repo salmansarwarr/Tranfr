@@ -194,9 +194,9 @@ fn verify_recipient_since(args: &TranfrArgs) -> Result<(), i8> {
 
 /// The transaction-wide (`Source::Input`) index of this script group's own
 /// first input: the lowest index whose lock hash equals this script's own
-/// hash. Every input in a group is contiguous and shares one lock hash
-/// (that's what makes it a group), so this index is unique to this group —
-/// no other script group in the transaction can share it.
+/// hash. A group's inputs need not be contiguous (CKB allows A, B, A), but
+/// each input belongs to exactly one group, so this lowest index is unique
+/// to this group — no other script group in the transaction can share it.
 fn own_group_first_input_index() -> Result<usize, i8> {
     let own_lock_hash = load_script_hash().map_err(|_| ERR_LOAD_SCRIPT)?;
     let mut i = 0usize;

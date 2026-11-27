@@ -7,7 +7,12 @@ import { HostAccount } from "../host";
 import { TrackedCell, cellKey } from "../types";
 import { BrandLockup } from "./BrandLockup";
 
-// A Tranfr cell occupies 113 CKB; renewals pay their fee out of the cell, so leave headroom.
+// The chain's minimum for a Tranfr cell is its own occupied capacity, 89 CKB
+// (8 capacity + 32 code hash + 1 hash type + 48 args; the SDK enforces it).
+// Fees never come out of the cell: every renew, reclaim and claim pays from
+// the acting role's own input. So 120 CKB is this demo's choice, not a chain
+// rule: it keeps a protected amount visibly above the cell's own storage
+// cost, so a trial policy protects something beyond the cell itself.
 const MIN_CAPACITY_CKB = 120;
 
 interface CreateScreenProps {
@@ -86,6 +91,11 @@ export function CreateScreen(props: CreateScreenProps) {
   const totalBalance = current?.reduce((sum, value) => sum + value, 0n);
   const addressCount = account?.addresses.length ?? 0;
   const ownerAddress = account?.primary.address;
+  // Renew and reclaim need a plain cell (no type script, empty data) at the
+  // owner address itself; funds on the wallet's other addresses only pay fees.
+  // create() sends its change there, so a new policy always leaves one, but
+  // say so when that address is empty now (balances count plain cells only).
+  const ownerAddressEmpty = current !== undefined && current[0] === 0n && (totalBalance ?? 0n) > 0n;
 
   const capacityNumber = Number(capacity);
   const durationNumber = Number(duration);
@@ -112,14 +122,19 @@ export function CreateScreen(props: CreateScreenProps) {
     setBusy(true);
     setError(undefined);
     try {
+      const ownerLock = account.primary.script;
       const tx = await tranfr.createTranfr({
-        ownerLock: account.primary.script,
+        ownerLock,
         recipientLock: await scriptFromAddress(recipientAddress),
         capacity: ccc.fixedPointFrom(capacity),
         durationEpochs: BigInt(durationNumber),
       });
       await tx.completeInputsByCapacity(account.signer);
-      await tx.completeFeeBy(account.signer);
+      // Change goes to the owner address, not just the wallet's recommended
+      // one: CCC always adds a change cell of at least 61 CKB, which leaves
+      // the plain owner-address cell later renewals and reclaims spend to
+      // authorize themselves, even if every input came from another address.
+      await tx.completeFeeChangeToLock(account.signer, ownerLock);
       const txHash = await account.signer.sendTransaction(tx);
       props.onLog("Create submitted, waiting for it to be committed…", txHash);
       await client.waitTransaction(txHash, 0, 180_000);
@@ -237,6 +252,14 @@ export function CreateScreen(props: CreateScreenProps) {
                     reclaiming or claiming.
                   </p>
                 )}
+                {ownerAddressEmpty && (
+                  <p className="hint owner-address-hint">
+                    The address that will own this policy ({shortHex(account.primary.address, 10)}) holds no CKB of
+                    its own yet; this wallet&rsquo;s funds are on its other addresses. Renewing and reclaiming need a
+                    plain CKB cell at that exact address, so deploying sends its change (at least 61 CKB) there.
+                    Keep a cell at that address for as long as you renew.
+                  </p>
+                )}
                 {addressCount > 1 && (
                   <details className="wallet-addresses">
                     <summary>This wallet controls {addressCount} addresses</summary>
@@ -276,8 +299,9 @@ export function CreateScreen(props: CreateScreenProps) {
                   Connect wallet
                 </button>
                 <span>
-                  Any wallet CCC supports works (JoyID, MetaMask, UniSat, OKX and more). The lock checks only that
-                  the transaction includes an input from the owner&rsquo;s or recipient&rsquo;s own address.
+                  Designed for any wallet CCC supports; so far tested with scripted test wallets only. The lock
+                  checks only that the transaction includes an input from the owner&rsquo;s or recipient&rsquo;s own
+                  address.
                 </span>
               </div>
             )}

@@ -216,3 +216,38 @@ test("PolicyDashboard with no wallet connected offers to connect, then recognise
   );
   await expect(page.getByRole("button", { name: "Send heartbeat", exact: true })).toBeEnabled();
 });
+
+test("CreateScreen: a wallet funded only on another address still leaves the owner address a plain cell, so the new policy can be renewed", async ({ page }) => {
+  const walletKey = secp256k1.utils.randomSecretKey();
+  const [omnilock, , pwLock] = await testWalletAddresses(walletKey);
+  const recipient = await secp256k1Lock(OTHER_KEY);
+  const chain = new MockChain();
+  // Every CKB the wallet has is on its PW-lock address; the owner address
+  // (the recommended Omnilock one) starts empty.
+  chain.seed([{ lock: pwLock, ckb: 1000 }]);
+  await chain.install(page);
+  await installTestWallet(page, walletKey);
+  await page.goto("/");
+  await connectTestWallet(page);
+
+  await expect(page.locator(".owner-address-hint")).toContainText("holds no CKB of its own yet");
+  await page.locator("#recipient").fill(addressOf(recipient));
+  await page.getByRole("button", { name: "Deploy policy → ACTIVE", exact: true }).click();
+  await expect(page.locator(".ledger-entry", { hasText: "Tranfr cell created." })).toBeVisible({ timeout: 30_000 });
+
+  expect(chain.submitted).toHaveLength(1);
+  const create = chain.submitted[0];
+  expect(chain.spendsFrom(create, omnilock), "the funds all came from the PW-lock address").toBe(false);
+  const ownerCells = create.outputs.filter(
+    (output, i) => output.lock.eq(omnilock) && !output.type && create.outputsData[i] === "0x",
+  );
+  expect(ownerCells, "a plain cell at the owner address, for later renewals to authorize with").toHaveLength(1);
+  expect(ownerCells[0].capacity >= ccc.fixedPointFrom(61)).toBe(true);
+
+  const heartbeat = page.getByRole("button", { name: "Send heartbeat", exact: true });
+  await expect(heartbeat).toBeEnabled({ timeout: 30_000 });
+  await heartbeat.click();
+  await expect(page.locator(".ledger-entry", { hasText: "Renew committed." })).toBeVisible({ timeout: 30_000 });
+  expect(chain.submitted).toHaveLength(2);
+  expect(chain.spendsFrom(chain.submitted[1], omnilock), "the renewal is authorized by the owner-address cell").toBe(true);
+});

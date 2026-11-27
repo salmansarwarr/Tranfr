@@ -157,8 +157,8 @@ Requirements: Rust with the `riscv64imac-unknown-none-elf` target and clang
 ```bash
 npm install
 
-npm run test:contract    # 48 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
-npm run test:sdk         # 55 SDK tests, incl. the TypeScript since-comparison
+npm run test:contract    # 51 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
+npm run test:sdk         # 56 SDK tests, incl. the TypeScript since-comparison
 npm run build            # SDK -> sdk/dist (JS + .d.ts); the package entry points
 npm run typecheck
 
@@ -194,11 +194,16 @@ Demo:
 cd demo && npm install && npm run dev
 ```
 
-Both roles use a wallet connected through CCC (JoyID, MetaMask, UniSat, OKX
-and the other wallets CCC supports) on CKB testnet. The page never generates,
-asks for or stores a private key; the only thing it keeps in local storage is
-the list of tracked policies. Older versions generated keys in the page; it
-deletes any such leftovers on load (`demo/e2e/wallet-mode.spec.ts`).
+Both roles use a wallet connected through CCC on CKB testnet. The demo is
+designed to work with any CCC-compatible wallet, but so far it has been tested
+only with scripted EIP-6963 test wallets driving CCC's real MetaMask-path
+signer, not with a real MetaMask or JoyID extension (see "Not yet verified"
+below). The page never generates, asks for or stores a private key; the only
+thing it writes to local storage is the list of tracked policies. Older
+versions generated keys in the page. If any are left in this browser, the demo
+keeps them, since they may be the only copy of keys that still hold testnet
+CKB, and shows a notice: **Show keys** reveals them, and they are removed only
+when the user clicks **Delete them** (`demo/e2e/wallet-mode.spec.ts`).
 
 The owner connects their wallet, which funds and owns the policies they
 create, and names the recipient by address. The recipient opens the demo
@@ -208,7 +213,10 @@ and claims after the deadline. Any of a wallet's addresses counts for a role
 account — and the dashboard checks them all (`demo/e2e/multi-address.spec.ts`).
 Renewing, reclaiming and claiming each need a little CKB in the acting
 wallet, because an input from that wallet's own address is what authorizes
-the spend.
+the spend. For the owner that means a plain CKB cell at the policy's owner
+address itself, not just anywhere in the wallet; creating a policy sends its
+change (at least 61 CKB) to that address, so one exists even when the wallet's
+funds were on its other addresses (`demo/e2e/multi-address.spec.ts`).
 
 It has two screens, following the `create-tranfr-policy` design prototype: a
 **Create recovery policy** form (your wallet, recipient address, amount,

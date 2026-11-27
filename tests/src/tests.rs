@@ -183,6 +183,27 @@ fn test_owner_succeeds_with_owner_locked_input_before_and_after_deadline() {
 }
 
 #[test]
+fn test_same_identity_as_owner_and_recipient_takes_the_owner_path() {
+    // One wallet named as both owner and recipient. The owner check runs
+    // first and returns as soon as that wallet's input is present, so the
+    // recipient gates are never reached: a typed cell is spent before the
+    // deadline, with no `since` and no owner refund, which the recipient path
+    // alone would reject twice over.
+    let mut context = Context::default();
+    let shared = wallet_lock(&mut context, b"shared");
+    let shared_prefix = prefix_of(&shared);
+    let args = args_for(&shared_prefix, &shared_prefix, since(ABS_EPOCH, 100, 1, 4));
+    let tx = build_tx(
+        &mut context,
+        args,
+        &[TranfrInput { since: 0, typed: true, capacity: 1000 }],
+        &[shared.clone()],
+        &[TxOutput { lock: shared, typed: true, capacity: 1000, data: token(1) }],
+    );
+    verify(&context, &tx).expect("a shared owner/recipient identity has unconditional owner authority");
+}
+
+#[test]
 fn test_owner_fails_without_owner_locked_input() {
     let mut context = Context::default();
     let owner = wallet_lock(&mut context, b"owner");
@@ -766,6 +787,98 @@ fn two_recipient_groups_sharing_an_owner_cannot_double_count_a_refund() {
         .output_data(token(2).pack());
     let tx = context.complete_tx(builder.build());
     verify(&context, &tx).expect("each group refunded at its own anchor output should pass");
+}
+
+/// Inputs interleaved across two groups, A, B, A, both claiming typed cells
+/// on the recipient path. CKB does not keep a group's inputs contiguous, so
+/// group A's first input is index 0 and group B's is index 1; group A's
+/// second cell (index 2) adds to A's refund, which still sits at index 0.
+fn interleaved_groups_tx(refund_a_at: usize) -> (Context, ckb_testtool::ckb_types::core::TransactionView) {
+    let mut context = Context::default();
+    let owner_a = wallet_lock(&mut context, b"owner-a");
+    let owner_b = wallet_lock(&mut context, b"owner-b");
+    let recipient_a = wallet_lock(&mut context, b"recipient-a");
+    let recipient_b = wallet_lock(&mut context, b"recipient-b");
+    let deadline = since(ABS_EPOCH, 100, 1, 4);
+    let mature = since(ABS_EPOCH, 200, 0, 1);
+
+    let lock_out_point = context.deploy_cell_by_name("tranfr-lock");
+    let lock_a = context
+        .build_script(&lock_out_point, args_for(&prefix_of(&owner_a), &prefix_of(&recipient_a), deadline))
+        .expect("script a");
+    let lock_b = context
+        .build_script(&lock_out_point, args_for(&prefix_of(&owner_b), &prefix_of(&recipient_b), deadline))
+        .expect("script b");
+    let always = context.deploy_cell(ALWAYS_SUCCESS.clone());
+    let type_script = context.build_script(&always, Bytes::from_static(b"udt")).expect("type script");
+
+    let typed_input = |ctx: &mut Context, lock: &Script, capacity: u64| {
+        let co = CellOutput::new_builder()
+            .capacity(capacity)
+            .lock(lock.clone())
+            .type_(Some(type_script.clone()).pack())
+            .build();
+        let out_point = ctx.create_cell(co, Bytes::new());
+        CellInput::new_builder().previous_output(out_point).since(Pack::<Uint64>::pack(&mature)).build()
+    };
+    let a0 = typed_input(&mut context, &lock_a, 300);
+    let b1 = typed_input(&mut context, &lock_b, 400);
+    let a2 = typed_input(&mut context, &lock_a, 200);
+    let plain_input = |ctx: &mut Context, lock: &Script| {
+        let out_point = ctx.create_cell(
+            CellOutput::new_builder().capacity(1000u64).lock(lock.clone()).build(),
+            Bytes::new(),
+        );
+        CellInput::new_builder().previous_output(out_point).build()
+    };
+    let auth_a = plain_input(&mut context, &recipient_a);
+    let auth_b = plain_input(&mut context, &recipient_b);
+
+    // Outputs 0..3: group A's refund (500 = 300 + 200) at `refund_a_at`,
+    // group B's refund (400) at index 1, and a recipient token cell in the
+    // remaining slot of 0 and 2. Outputs 3 and 4 hold the other tokens.
+    let token_cell = |lock: &Script| {
+        CellOutput::new_builder()
+            .capacity(142u64)
+            .lock(lock.clone())
+            .type_(Some(type_script.clone()).pack())
+            .build()
+    };
+    let refund_a = CellOutput::new_builder().capacity(500u64).lock(owner_a).build();
+    let refund_b = CellOutput::new_builder().capacity(400u64).lock(owner_b).build();
+    let mut slots: Vec<(CellOutput, Bytes)> = vec![
+        (token_cell(&recipient_a), token(1)),
+        (refund_b, Bytes::new()),
+        (token_cell(&recipient_a), token(3)),
+    ];
+    slots[refund_a_at] = (refund_a, Bytes::new());
+    slots.push((token_cell(&recipient_b), token(2)));
+
+    let mut builder = TransactionBuilder::default()
+        .input(a0)
+        .input(b1)
+        .input(a2)
+        .input(auth_a)
+        .input(auth_b);
+    for (output, data) in slots {
+        builder = builder.output(output).output_data(data.pack());
+    }
+    let tx = context.complete_tx(builder.build());
+    (context, tx)
+}
+
+#[test]
+fn interleaved_groups_each_refund_at_their_own_first_input_index() {
+    let (context, tx) = interleaved_groups_tx(0);
+    verify(&context, &tx).expect("A refunded at index 0 and B at index 1 should pass");
+}
+
+#[test]
+fn interleaved_groups_refund_at_a_later_input_index_fails() {
+    // Group A's refund moved to index 2, the index of A's *second* input. The
+    // anchor is the lowest index, 0, which now holds a recipient token cell.
+    let (context, tx) = interleaved_groups_tx(2);
+    assert_error_code(&verify(&context, &tx).unwrap_err(), ERR_INSUFFICIENT_OWNER_REFUND);
 }
 
 #[test]

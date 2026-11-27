@@ -52,7 +52,7 @@ This is the central trust shift from v1. The lock no longer verifies that *the p
 | Recipient's wallet key lost | Recipient can never claim. Funds stay under owner control. | Owner renews with a new recipient (`renewTranfr`). |
 | Recipient's wallet key stolen | Attacker can claim after the deadline, unless the owner acts first. | Owner renews with a new recipient before the deadline. |
 | Deployer key stolen | Attacker can replace the script for all cells (§2.1). | Make the deployment immutable before mainnet. |
-| Owner and recipient are the same key | Owner mode works as usual. Recipient mode is still time-gated, so it grants nothing extra. | Covered by the adversarial tests. |
+| Owner and recipient are the same key | The owner path is checked first and returns as soon as an input matches the owner prefix, so the recipient path is never reached. The shared identity has unconditional owner authority; the recipient role adds nothing. | `tests/src/tests.rs`: `test_same_identity_as_owner_and_recipient_takes_the_owner_path`. |
 
 ## 4. Design decisions
 

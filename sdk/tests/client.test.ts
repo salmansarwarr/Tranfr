@@ -628,6 +628,62 @@ test("buildRecoveryClaim on a typed cell refunds the capacity to the owner and g
   assert.ok(refundToOwner >= cell.cellOutput.capacity, "owner refund covers the typed input capacity");
 });
 
+/** A real key signer whose wallet rearranges the transaction while signing. */
+class ReorderingSigner extends ccc.SignerCkbPrivateKey {
+  constructor(
+    client: ccc.Client,
+    key: ccc.Hex,
+    private readonly reorder: (tx: ccc.Transaction) => void,
+  ) {
+    super(client, key);
+  }
+
+  async signTransaction(txLike: ccc.TransactionLike): Promise<ccc.Transaction> {
+    const tx = await super.signTransaction(txLike);
+    this.reorder(tx);
+    return tx;
+  }
+}
+
+test("buildRecoveryClaim on a typed cell refuses a signed transaction whose refund anchor moved", async () => {
+  const rpcClientForLocks = testClient([0n, 0n, 1n]);
+  const ownerLock = await secp256k1LockOf(OWNER_PRIVATE_KEY, rpcClientForLocks);
+  const recipientScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, rpcClientForLocks);
+  const cell = await buildTypedCell(rpcClientForLocks);
+  const rpcClient = new TestClient([600n, 0n, 1n], [cell, walletCell(recipientScript)]) as unknown as ccc.Client;
+  const client = new TranfrClient({ client: rpcClient });
+  const claim = (reorder: (tx: ccc.Transaction) => void) =>
+    client.buildRecoveryClaim({
+      cell,
+      recipientSigner: new ReorderingSigner(rpcClient, RECIPIENT_PRIVATE_KEY, reorder),
+      ownerLock,
+      cellDeps: [UDT_CELL_DEP],
+    });
+
+  // Control: a signer that leaves the order alone passes the check.
+  const ok = await claim(() => {});
+  assert.ok(ok.inputs[0].previousOutput.eq(cell.outPoint));
+  assert.ok(ok.outputs[0].lock.eq(ownerLock));
+
+  await assert.rejects(
+    () =>
+      claim((tx) => {
+        tx.outputs.reverse();
+        tx.outputsData.reverse();
+      }),
+    /output 0 is no longer the owner refund/,
+  );
+  await assert.rejects(() => claim((tx) => tx.inputs.reverse()), /input 0 is no longer the Tranfr cell/);
+  // An underpaid refund at the right index is refused too.
+  await assert.rejects(
+    () =>
+      claim((tx) => {
+        tx.outputs[0].capacity -= 1n;
+      }),
+    /output 0 is no longer the owner refund/,
+  );
+});
+
 test("buildRecoveryClaim on a typed cell requires the owner lock", async () => {
   const rpcClientForLocks = testClient([0n, 0n, 1n]);
   const cell = await buildTypedCell(rpcClientForLocks);

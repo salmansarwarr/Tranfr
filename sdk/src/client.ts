@@ -486,6 +486,40 @@ export class TranfrClient {
     });
     this.addSpendCellDeps(tx, cell, params.cellDeps);
 
-    return this.finalizeSpend(tx, recipientSigner, feeRate, args.recipientLockHashPrefix, "recipient");
+    const signed = await this.finalizeSpend(tx, recipientSigner, feeRate, args.recipientLockHashPrefix, "recipient");
+    assertRefundAnchor(signed, cell, args.ownerLockHashPrefix);
+    return signed;
+  }
+}
+
+/**
+ * The lock reads a typed claim's owner refund from the output at the same
+ * index as this cell's first input (docs/spec.md §5.1). The builder puts the
+ * cell at input 0 and the refund at output 0; fee completion only appends,
+ * but a signer is free to reorder, and a reordered claim would be rejected on
+ * chain with ERR_INSUFFICIENT_OWNER_REFUND. Check the pairing after signing
+ * and fail here, with the reason, instead.
+ */
+function assertRefundAnchor(tx: ccc.Transaction, cell: ccc.Cell, ownerLockHashPrefix: ccc.Hex): void {
+  if (!tx.inputs[0]?.previousOutput.eq(cell.outPoint)) {
+    throw new Error(
+      "buildRecoveryClaim: after fee completion and signing, input 0 is no longer the Tranfr cell. A typed claim's " +
+        "owner refund is checked at the output with the same index as the cell's input, so inputs must not be " +
+        "reordered (docs/spec.md §5.1).",
+    );
+  }
+  const refund = tx.outputs[0];
+  if (
+    !refund ||
+    lockHashPrefix(refund.lock) !== ownerLockHashPrefix ||
+    refund.type !== undefined ||
+    refund.capacity < cell.cellOutput.capacity
+  ) {
+    throw new Error(
+      "buildRecoveryClaim: after fee completion and signing, output 0 is no longer the owner refund (plain CKB " +
+        `locked to the owner prefix ${ownerLockHashPrefix}, at least ${cell.cellOutput.capacity} shannons). The ` +
+        "lock checks the refund at the Tranfr cell's input index, 0, so outputs must not be reordered " +
+        "(docs/spec.md §5.1).",
+    );
   }
 }
