@@ -3,12 +3,10 @@ import { ccc } from "@ckb-ccc/connector-react";
 import {
   ChainClock,
   Identity,
-  KeyIdentity,
   REFRESH_INTERVAL_MS,
   errorMessage,
   formatDuration,
   identityFromSigner,
-  identityOf,
   readChainClock,
 } from "./chain";
 import { loadStored, saveStored } from "./storage";
@@ -17,50 +15,81 @@ import { LogEntry, TrackedCell, cellKey } from "./types";
 import { CreateScreen } from "./components/CreateScreen";
 import { PolicyDashboard } from "./components/PolicyDashboard";
 
-function useIdentity(privateKey: ccc.Hex | undefined): KeyIdentity | undefined {
-  const [identity, setIdentity] = useState<KeyIdentity>();
-  useEffect(() => {
-    let cancelled = false;
-    setIdentity(undefined);
-    if (privateKey) identityOf(privateKey).then((id) => !cancelled && setIdentity(id));
-    return () => {
-      cancelled = true;
-    };
-  }, [privateKey]);
-  return identity;
+function sameAddresses(a: Identity | undefined, b: Identity): boolean {
+  return (
+    a !== undefined &&
+    a.signer === b.signer &&
+    a.addresses.length === b.addresses.length &&
+    a.addresses.every((address, i) => address.lockHashPrefix === b.addresses[i].lockHashPrefix)
+  );
 }
 
-/** Wallet-mode identity: derives from the host's own `ccc.Signer`, never a private key. */
-function useIdentityFromSigner(signer: ccc.Signer | undefined): Identity | undefined {
-  const [identity, setIdentity] = useState<Identity>();
+/**
+ * Every address the account's signer reports. Re-read on the refresh interval
+ * too, since a signer's set can grow (CKB key signers add anyone-can-pay
+ * addresses once those hold cells); the identity object only changes when the
+ * set does.
+ */
+function useIdentity(signer: ccc.Signer | undefined): { identity?: Identity; error?: string } {
+  const [state, setState] = useState<{ identity?: Identity; error?: string }>({});
   useEffect(() => {
     let cancelled = false;
-    setIdentity(undefined);
-    if (signer) identityFromSigner(signer).then((id) => !cancelled && setIdentity(id));
+    setState({});
+    if (!signer) return;
+    const load = () =>
+      identityFromSigner(signer)
+        .then((next) => !cancelled && setState((prev) => (sameAddresses(prev.identity, next) ? prev : { identity: next })))
+        .catch((err) => !cancelled && setState((prev) => (prev.identity ? prev : { error: errorMessage(err) })));
+    load();
+    const timer = setInterval(load, REFRESH_INTERVAL_MS);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, [signer]);
-  return identity;
+  return state;
+}
+
+/** Private keys earlier versions of the demo generated and kept in local storage. */
+export const LEGACY_KEY_ENTRIES = [
+  { name: "ownerKey", label: "Owner key" },
+  { name: "recipientKey", label: "Recipient key" },
+  { name: "hostKey", label: "Wallet-mode account key" },
+] as const;
+
+export interface LegacyKey {
+  name: string;
+  label: string;
+  value: string;
+}
+
+function readLegacyKeys(): LegacyKey[] {
+  return LEGACY_KEY_ENTRIES.flatMap(({ name, label }) => {
+    const value = loadStored<string | undefined>(name, undefined);
+    return value ? [{ name, label, value }] : [];
+  });
 }
 
 export function App() {
-  // Wallet mode: the host wallet is already signed in, so the demo skips its
-  // own key and connect steps and that account owns and funds the policy.
+  // Wallet mode: the demo embedded in a wallet. An injected host's signer is
+  // the account; without one the user connects a CCC wallet, as in the
+  // standalone page. Either way one account plays both roles: it owns and
+  // funds the policies it creates, and claims any policy naming it recipient.
   const walletMode = useMemo(walletModeEnabled, []);
   const host = useMemo(() => (walletMode ? resolveHostAccount() : undefined), [walletMode]);
-  const hostIdentity = useIdentityFromSigner(host?.signer);
+  const connector = ccc.useSigner();
+  const { open } = ccc.useCcc();
+  const { identity: account, error: accountError } = useIdentity(host?.signer ?? connector);
+  // Kept until the user deletes them: they may still control testnet CKB or
+  // policies, and are the only copy.
+  const [legacyKeys, setLegacyKeys] = useState<LegacyKey[]>(readLegacyKeys);
+  const deleteLegacyKeys = () => {
+    LEGACY_KEY_ENTRIES.forEach(({ name }) => saveStored(name, undefined));
+    setLegacyKeys([]);
+  };
 
-  const [ownerKey, setOwnerKey] = useState<ccc.Hex | undefined>(() => loadStored("ownerKey", undefined));
-  const [recipientKey, setRecipientKey] = useState<ccc.Hex | undefined>(() => loadStored("recipientKey", undefined));
   const [cells, setCells] = useState<TrackedCell[]>(() => loadStored("cells", []));
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const standaloneOwner = useIdentity(ownerKey);
-  const standaloneRecipient = useIdentity(recipientKey);
-  // In wallet mode both roles resolve against the signed-in account: it owns
-  // the policies it creates, and it can claim any policy naming it recipient.
-  const owner = walletMode ? hostIdentity : standaloneOwner;
-  const recipient = walletMode ? hostIdentity : standaloneRecipient;
 
   const [clock, setClock] = useState<ChainClock>();
   const [clockError, setClockError] = useState<string>();
@@ -68,8 +97,6 @@ export function App() {
   const [now, setNow] = useState(() => Date.now());
   const [log, setLog] = useState<LogEntry[]>([]);
 
-  useEffect(() => saveStored("ownerKey", ownerKey), [ownerKey]);
-  useEffect(() => saveStored("recipientKey", recipientKey), [recipientKey]);
   useEffect(() => saveStored("cells", cells), [cells]);
 
   const refresh = useCallback(() => {
@@ -130,16 +157,14 @@ export function App() {
   if (!selected) {
     return (
       <CreateScreen
-        ownerKey={ownerKey}
-        recipientKey={recipientKey}
-        owner={owner}
-        recipient={recipient}
-        onOwnerKey={setOwnerKey}
-        onRecipientKey={setRecipientKey}
+        account={account}
+        accountError={accountError}
+        refreshToken={refreshToken}
+        legacyKeys={legacyKeys}
+        onDeleteLegacyKeys={deleteLegacyKeys}
         cells={cells}
         walletMode={walletMode}
         host={host}
-        hostIdentity={hostIdentity}
         live={!!clock}
         chainLine={chainLine}
         onTrack={(cell) => {
@@ -163,13 +188,13 @@ export function App() {
       key={cellKey(selected)}
       cell={selected}
       cells={cells}
-      owner={owner}
-      recipient={recipient}
+      account={account}
+      accountError={accountError}
+      onConnect={host ? undefined : open}
       clock={clock}
       now={now}
       refreshToken={refreshToken}
       entries={log}
-      walletMode={walletMode}
       live={!!clock}
       onSelect={(cell) => setSelectedKey(cellKey(cell))}
       onBack={() => setSelectedKey(null)}

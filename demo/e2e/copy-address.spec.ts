@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { MockChain } from "./fixtures";
 import { installTestWallet } from "./test-wallet";
 
 // No transactions: connects a test wallet and checks the create screen's Copy address button.
@@ -7,6 +8,7 @@ test("Copy address puts the connected wallet's full address on the clipboard", a
   const context = await browser.newContext();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await context.newPage();
+  await new MockChain().install(page);
   await installTestWallet(page, secp256k1.utils.randomSecretKey());
   await page.goto("/");
 

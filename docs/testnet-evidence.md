@@ -67,6 +67,47 @@ is in the v2.1 section below.
 
 ---
 
+## Demo click-through with two CCC wallets (current)
+
+The demo UI driven on testnet with Playwright (`demo/e2e/lifecycle.spec.ts`)
+on 2026-11-26/27, against the v2.2 deployment above. No keys are generated in
+the page: each role is a separate wallet, connected through the demo's real
+CCC connector in its own browser context, as two people would use it. The
+wallets are EIP-6963 test wallets (`demo/e2e/test-wallet.ts`) that CCC drives
+exactly as it drives MetaMask, so both roles are **Omnilock** addresses and
+authorize through Omnilock, not `secp256k1_blake160`.
+
+| Role | Wallet address (Omnilock) |
+|---|---|
+| Owner | `ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgj98g9yxsu84z5apw5qk7yntddgaawdvp0qqjglr86` |
+| Recipient | `ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgjz7et8av7a06xrhen7hcvjuz8w3e4q0geqqwrm9ul` |
+
+| Step (who clicks) | Tx | Detail |
+|---|---|---|
+| Fund the owner's wallet (setup, faucet stand-in) | [`0xbb70a2d9…884d3ecc`](https://pudge.explorer.nervos.org/transaction/0xbb70a2d9f269b920cee1c8ef371152131ca717ed5520473c5ffb6ad8884d3ecc) | 1,000 CKB |
+| Fund the recipient's wallet (setup) | [`0x05668887…f77928e9`](https://pudge.explorer.nervos.org/transaction/0x0566888751d057dd41fb10594529438f64cd0a4f3db748a05e37169df77928e9) | 200 CKB |
+| Owner: create A | [`0x42a6f8cb…aac32631`](https://pudge.explorer.nervos.org/transaction/0x42a6f8cbc54dfd2cef857178d7f7c2323ae7e7da0e1b6eba56d4bc8caac32631) | 200 CKB, recipient = the recipient wallet's address, 1-epoch deadline |
+| Owner: create B | [`0xfc8ec4cd…7e9a7062`](https://pudge.explorer.nervos.org/transaction/0xfc8ec4cd424d27cdb6d28336580d1c609820588137feb52154a278ef7e9a7062) | same |
+| Owner: create C | [`0x40b889aa…0ba245da`](https://pudge.explorer.nervos.org/transaction/0x40b889aaf9cdf0d45c4ca4df9702a6cd7c026dc4ac47523b43cc4fd20ba245da) | same |
+| Recipient: track A by tx hash | — | dashboard opens on the recipient view by itself; **Attempt claim disabled** before the deadline |
+| Owner: renew A (Update policy → Renew) | [`0x222bde21…a85854b4`](https://pudge.explorer.nervos.org/transaction/0x222bde217b502aa9069342dceb066dcbde9da324a1e4efe35cc49136a85854b4) | authorized by an Omnilock input from the owner's wallet |
+| Owner: reclaim C before its deadline | [`0x8029c630…505b68bd`](https://pudge.explorer.nervos.org/transaction/0x8029c630ee3e9ecb432a22850dbcecb3acb473f0b8005ae52c166fd3505b68bd) | 200 CKB back to the owner's wallet |
+| Recipient: claim A after the deadline | [`0xdf945f55…2a54e5d3`](https://pudge.explorer.nervos.org/transaction/0xdf945f5540232f19c04c37e01000f8a68c3afb1e8e2d25d962b551d32a54e5d3) | 200 CKB to the recipient's wallet, re-checked from the chain |
+| Owner: reclaim B after the deadline | [`0x3205cbbd…11939b83`](https://pudge.explorer.nervos.org/transaction/0x3205cbbdc5a8f331c74967470b46f4918eeaf159d5bfe799c937269111939b83) | owner can still reclaim after the deadline |
+
+**What went wrong during this run, and what it doesn't show.** The `finish`
+phase first ran in pages opened before the deadline and left open; neither
+page ever showed the deadline as passed, and the run hung until it was
+stopped about 19 hours later, with A and B still unspent. Re-run in freshly
+opened pages, `finish` completed in 1.6 minutes (the last two rows). The same
+symptom — an open page that stops reflecting the chain after hours — was seen
+once before (2026-11-20). Offline, an open dashboard does pick up a deadline
+passing on its next refresh, so the cause looks specific to a long-lived
+connection to the public testnet RPC; it is being investigated and is **not
+fixed**. Until it is, a recipient should reload the page before claiming.
+
+---
+
 ## Reproducible-build run: v2.1 source, fresh role addresses (superseded — pre-v2.2 binary)
 
 > Against the binary before the plain-refund rule (`95c71589…`, data hash
@@ -397,7 +438,10 @@ holds 399.99999288 CKB (B and C returned) and the recipient's 199.99999236 CKB
   eligibility before sending, so this doesn't pin down the earliest possible
   inclusion block.
 
-## Demo click-through (Playwright)
+## Demo click-through (Playwright) — superseded: keys generated in the page
+
+> Earlier UI, which generated owner and recipient keys in the browser. The
+> current click-through, with two connected wallets, is above.
 
 The same lifecycle was then driven through the demo UI itself with Playwright
 (`demo/e2e/lifecycle.spec.ts`, run with `npm run e2e` in `demo/`), headless

@@ -1,61 +1,140 @@
 import { test, expect } from "@playwright/test";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { ccc } from "@ckb-ccc/connector-react";
+import { MockChain, connectTestWallet, testWalletAddresses, addressOf } from "./fixtures";
+import { installTestWallet } from "./test-wallet";
 
-// Wallet mode: the host wallet is already signed in, so the create screen is
-// the prototype's form — recipient, amount, period — with no key or connect steps.
-test("wallet mode drops the key and connect steps", async ({ page }) => {
+/** No entry the demo keeps in localStorage may hold key material. */
+async function storedEntries(page: import("@playwright/test").Page): Promise<string[]> {
+  return page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("tranfr-demo:")));
+}
+
+// Wallet mode without an injected host: the form is the prototype's
+// (recipient, amount, period), and the account comes from a wallet the user
+// connects through CCC — the page never generates a key of its own.
+test("wallet mode with no host asks for a CCC wallet instead of generating an account", async ({ page }) => {
+  await new MockChain().install(page);
   await page.goto("/?mode=wallet");
 
   await expect(page.getByRole("heading", { name: "Create recovery policy" })).toBeVisible();
-  await expect(page.locator(".key-card")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Connect wallet", exact: true })).toHaveCount(0);
-
+  await expect(page.getByRole("button", { name: "Connect wallet", exact: true })).toBeVisible();
   await expect(page.getByLabel("Enter recipient address")).toBeVisible();
   await expect(page.getByLabel("Amount to protect (CKB)")).toBeVisible();
   await expect(page.getByLabel("Inactivity period (epochs)")).toBeVisible();
-
-  // The signed-in account owns the policy, so deploy stays blocked only on the recipient.
-  await expect(page.getByText("Needs a recovery recipient address first.")).toBeVisible();
+  await expect(page.getByText("Needs a connected wallet first.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Deploy policy → ACTIVE", exact: true })).toBeDisabled();
+  expect(await storedEntries(page)).toEqual(["tranfr-demo:cells"]);
+});
+
+test("a wallet connected through CCC is the account for the create form", async ({ page }) => {
+  const walletKey = secp256k1.utils.randomSecretKey();
+  const [recommended] = await testWalletAddresses(walletKey);
+  await new MockChain().install(page);
+  await installTestWallet(page, walletKey);
+  await page.goto("/?mode=wallet");
+  await connectTestWallet(page);
+
+  await expect(page.locator(".wallet-row span.mono[title]")).toHaveAttribute("title", addressOf(recommended));
+  // The signed-in account owns the policy, so deploy waits only on the recipient.
+  await expect(page.getByText("Needs a recovery recipient address first.")).toBeVisible();
+  expect(await storedEntries(page)).toEqual(["tranfr-demo:cells"]);
 });
 
 test("an injected host supplies the signed-in account through its own signer, not a private key", async ({ page }) => {
-  // The host wallet's own real signer, built here only to derive a realistic
-  // address/lock hash to hand to the mock below -- the app itself never sees
-  // this private key, only the plain-object signer injected into the page.
-  const privateKey = ccc.hexFrom(secp256k1.utils.randomSecretKey());
-  const realAddress = await new ccc.SignerCkbPrivateKey(new ccc.ClientPublicTestnet(), privateKey).getRecommendedAddressObj();
-  const address = realAddress.toString();
-  const lockHash = realAddress.script.hash();
+  // A real address to hand the mock below; the app never sees this key, only
+  // the plain-object signer injected into the page. It backs the README's
+  // `window.__TRANFR_HOST__ = { name, signer }` example: any object with
+  // these methods works, not specifically a ccc.SignerCkbPrivateKey.
+  const key = ccc.hexFrom(secp256k1.utils.randomSecretKey());
+  const real = await new ccc.SignerCkbPrivateKey(new ccc.ClientPublicTestnet(), key).getRecommendedAddressObj();
+  const address = real.toString();
+  const script = JSON.stringify({ codeHash: real.script.codeHash, hashType: real.script.hashType, args: real.script.args });
 
-  // A minimal `ccc.Signer`-shaped mock stands in for a real wallet's signer:
-  // this is the strongest proof that `window.__TRANFR_HOST__.signer` can be
-  // any object with these methods, not specifically a `ccc.SignerCkbPrivateKey`
-  // instance, and that the app never asks it for a private key. Passed as a
-  // plain source string, not a function: esbuild/tsx's helper injection
-  // (`__name`) breaks `addInitScript(fn)`, since that helper only exists in
-  // the bundled test file, not in the page it's evaluated in.
+  await new MockChain().install(page);
+  // A source string, not a function: transpiled helpers (__name) don't exist in the page.
+  await page.addInitScript(`
+    (() => {
+      const addressObj = { script: ${script}, toString: () => ${JSON.stringify(address)} };
+      window.__TRANFR_HOST__ = {
+        name: "Acme Wallet",
+        signer: {
+          getRecommendedAddressObj: async () => addressObj,
+          getAddressObjs: async () => [addressObj],
+          signTransaction: async (tx) => tx,
+        },
+      };
+    })();
+  `);
+  await page.goto("/");
+
+  // No ?mode=wallet needed: the host's presence turns wallet mode on.
+  await expect(page.getByText("Acme Wallet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect wallet", exact: true })).toHaveCount(0);
+  await expect(page.locator(".wallet-row span.mono[title]")).toHaveAttribute("title", address, { timeout: 30_000 });
+  expect(await storedEntries(page)).toEqual(["tranfr-demo:cells"]);
+});
+
+test("keys left by earlier versions of the demo are kept, shown on request, and deleted only when asked", async ({ page }) => {
+  await new MockChain().install(page);
+  const ownerKey = `0x${"ab".repeat(32)}`;
+  const hostKey = `0x${"cd".repeat(32)}`;
+  await page.addInitScript(`
+    if (!sessionStorage.getItem("seeded")) {
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("tranfr-demo:ownerKey", ${JSON.stringify(JSON.stringify(ownerKey))});
+      localStorage.setItem("tranfr-demo:hostKey", ${JSON.stringify(JSON.stringify(hostKey))});
+    }
+  `);
+  await page.goto("/");
+
+  // They may be the only copy of keys that still control testnet CKB: kept, not silently wiped.
+  const notice = page.locator(".legacy-keys");
+  await expect(notice).toContainText("This browser still holds 2 private keys generated by an earlier version");
+  await page.waitForTimeout(500);
+  expect((await storedEntries(page)).sort()).toEqual(["tranfr-demo:cells", "tranfr-demo:hostKey", "tranfr-demo:ownerKey"]);
+  await expect(notice).not.toContainText(ownerKey);
+
+  await notice.getByRole("button", { name: "Show keys", exact: true }).click();
+  await expect(notice).toContainText(`Owner key: ${ownerKey}`);
+  await expect(notice).toContainText(`Wallet-mode account key: ${hostKey}`);
+
+  await notice.getByRole("button", { name: "Delete them", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  expect(await storedEntries(page)).toEqual(["tranfr-demo:cells"]);
+});
+
+test("a wallet whose addresses can't be read shows the error instead of waiting forever", async ({ page }) => {
+  await new MockChain().install(page);
   await page.addInitScript(`
     window.__TRANFR_HOST__ = {
-      name: "Acme Wallet",
+      name: "Broken Wallet",
       signer: {
-        getRecommendedAddress: async () => ${JSON.stringify(address)},
-        getRecommendedAddressObj: async () => ({
-          script: { hash: () => ${JSON.stringify(lockHash)}, eq: () => false },
-          toString: () => ${JSON.stringify(address)},
-        }),
-        getBalance: async () => 0n,
+        getRecommendedAddressObj: async () => { throw new Error("wallet locked"); },
+        getAddressObjs: async () => { throw new Error("wallet locked"); },
         signTransaction: async (tx) => tx,
       },
     };
   `);
   await page.goto("/");
+  await expect(page.getByText(/Couldn.t read the wallet.s addresses: wallet locked/)).toBeVisible({ timeout: 30_000 });
+});
 
-  // No ?mode=wallet needed: the host's presence turns wallet mode on.
-  await expect(page.locator(".key-card")).toHaveCount(0);
-  await expect(page.getByText("Acme Wallet")).toBeVisible();
-  await expect(page.getByText("No wallet host detected")).toHaveCount(0);
+test("an empty wallet gets a funding hint, and the balance refreshes once it's funded", async ({ page }) => {
+  const walletKey = secp256k1.utils.randomSecretKey();
+  const [recommended] = await testWalletAddresses(walletKey);
+  const chain = new MockChain();
+  await chain.install(page);
+  await installTestWallet(page, walletKey);
+  await page.goto("/");
+  await connectTestWallet(page);
 
-  await expect(page.locator(".wallet-row .mono")).toHaveText(address, { timeout: 30_000 });
+  await expect(page.locator(".wallet-balance")).toHaveText("Balance: 0 CKB across this wallet's 3 addresses");
+  await expect(page.getByText("This wallet has no testnet CKB yet.")).toBeVisible();
+
+  // Funded from elsewhere (the faucet); no reload or reconnect.
+  chain.seed([{ lock: recommended, ckb: 300 }]);
+  await expect(page.locator(".wallet-balance")).toHaveText("Balance: 300 CKB across this wallet's 3 addresses", {
+    timeout: 45_000,
+  });
+  await expect(page.getByText("This wallet has no testnet CKB yet.")).toHaveCount(0);
 });

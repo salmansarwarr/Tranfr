@@ -13,74 +13,55 @@ export function txUrl(txHash: string): string {
   return `${EXPLORER_URL}/transaction/${txHash}`;
 }
 
-export function generatePrivateKey(): ccc.Hex {
-  return ccc.hexFrom(crypto.getRandomValues(new Uint8Array(32)));
-}
-
-export function normalizePrivateKey(input: string): ccc.Hex | undefined {
-  const trimmed = input.trim();
-  const hex = trimmed.startsWith("0x") ? trimmed : `0x${trimmed}`;
-  return /^0x[0-9a-fA-F]{64}$/.test(hex) ? (hex.toLowerCase() as ccc.Hex) : undefined;
-}
-
-/**
- * An account the demo can sign transactions with — either a `ccc.Signer` the
- * host injected (wallet mode, no private key ever touches this app) or one
- * this demo built itself from a test key (standalone mode / scripted testnet
- * runs). Everything downstream of identity resolution (CreateScreen,
- * PolicyDashboard, KeyCard) reads only this shape, never a raw key.
- */
-export interface Identity {
-  signer: ccc.Signer;
+/** One address a signer controls, with the 20-byte prefix the Tranfr lock compares against. */
+export interface WalletAddress {
   script: ccc.Script;
-  lockHash: ccc.Hex;
   lockHashPrefix: ccc.Hex;
   address: string;
 }
 
-/** An `Identity` backed by a private key this demo itself holds (standalone mode / scripted testnet runs only). */
-export interface KeyIdentity extends Identity {
-  privateKey: ccc.Hex;
-}
-
 /**
- * Authorization is delegated (docs/security-model.md): a spend is authorized
- * by presenting an input locked to this key's own default secp256k1_blake160
- * lock, not by a signature the Tranfr lock itself verifies. That lock is
- * still this key's identity for the dashboard's purposes.
+ * The signed-in account: a connected CCC wallet, or a signer injected by a
+ * host wallet. This app never holds a private key.
  *
- * Only for the standalone demo's own generated/imported keys and the
- * scripted testnet runs — wallet mode never calls this (`identityFromSigner`
- * instead), so a real host's private key is never read by this app.
+ * A signer can control several addresses — CCC's EVM (MetaMask) signer
+ * reports Omnilock, legacy Omnilock and PW-lock addresses for one account,
+ * and CKB key signers add anyone-can-pay addresses once those hold cells.
+ * A policy can name any of them for a role, and the SDK authorizes with
+ * whichever one matches (`docs/security-model.md`), so role checks must use
+ * the whole set: `holdsRole`, never a comparison against `primary` alone.
  */
-export async function identityOf(privateKey: ccc.Hex): Promise<KeyIdentity> {
-  const signer = new ccc.SignerCkbPrivateKey(client, privateKey);
-  const address = await signer.getAddressObjSecp256k1();
-  return {
-    privateKey,
-    signer,
-    script: address.script,
-    lockHash: address.script.hash(),
-    lockHashPrefix: lockHashPrefix(address.script),
-    address: address.toString(),
-  };
+export interface Identity {
+  signer: ccc.Signer;
+  /** The signer's recommended address: the one that owns new policies and receives change. */
+  primary: WalletAddress;
+  /** Every address the signer reports, `primary` first. */
+  addresses: WalletAddress[];
 }
 
-/**
- * Derives an `Identity` from an arbitrary `ccc.Signer` — the wallet-mode
- * path. The signer may be backed by a browser extension, hardware wallet, or
- * anything else CCC supports; this never asks it for a private key, only for
- * its own recommended address.
- */
+function walletAddressOf(address: { script: ccc.ScriptLike; toString(): string }): WalletAddress {
+  const script = ccc.Script.from(address.script);
+  return { script, lockHashPrefix: lockHashPrefix(script), address: address.toString() };
+}
+
 export async function identityFromSigner(signer: ccc.Signer): Promise<Identity> {
-  const address = await signer.getRecommendedAddressObj();
-  return {
-    signer,
-    script: address.script,
-    lockHash: address.script.hash(),
-    lockHashPrefix: lockHashPrefix(address.script),
-    address: address.toString(),
-  };
+  const [recommended, all] = await Promise.all([signer.getRecommendedAddressObj(), signer.getAddressObjs()]);
+  const primary = walletAddressOf(recommended);
+  // One entry per lock, primary first, even if the signer lists a lock twice.
+  const byPrefix = new Map([[primary.lockHashPrefix, primary]]);
+  for (const address of all.map(walletAddressOf)) {
+    if (!byPrefix.has(address.lockHashPrefix)) byPrefix.set(address.lockHashPrefix, address);
+  }
+  return { signer, primary, addresses: [...byPrefix.values()] };
+}
+
+/** The address of `identity` whose lock matches a policy role's stored prefix, if any. */
+export function addressForRole(identity: Identity | undefined, rolePrefix: string): WalletAddress | undefined {
+  return identity?.addresses.find((a) => a.lockHashPrefix === rolePrefix);
+}
+
+export function holdsRole(identity: Identity | undefined, rolePrefix: string): boolean {
+  return addressForRole(identity, rolePrefix) !== undefined;
 }
 
 export async function scriptFromAddress(address: string): Promise<ccc.Script> {

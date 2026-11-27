@@ -19,7 +19,7 @@
     "test": "tests"
   },
   "scripts": {
-    "build:contract": "make build CONTRACT=tranfr-lock",
+    "build:contract": "mkdir -p build/release && CLANG=clang-14 BUILD_DIR=build/release make -e -C contracts/tranfr-lock build",
     "test:contract": "cargo test",
     "build": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",

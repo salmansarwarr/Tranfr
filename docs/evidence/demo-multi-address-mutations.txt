@@ -1,0 +1,89 @@
+Demo: role checks use the wallet's whole address set — consumer tests and mutation runs
+=======================================================================================
+
+Date: 2026-11-26
+Base commit: 82f68b8 plus the uncommitted demo change this records.
+Spec: demo/e2e/multi-address.spec.ts (offline: MockChain + CCC's real EVM
+signer through the demo's connector, via the EIP-6963 test wallet).
+
+Fixture: the test wallet's account, which CCC's EVM (MetaMask) signer reports
+as three CKB addresses — Omnilock (recommended), legacy Omnilock, PW-lock.
+Every policy in these tests names the PW-lock address, i.e. NOT the
+recommended one. The wallet-mode test uses an injected host signer with two
+addresses (and one listed twice), the policy naming the second.
+
+Consumer of the address set                         -> test(s) that pin it
+---------------------------------------------------------------------------------
+chain.ts identityFromSigner (host + connector identity) -> all 5 role tests; wallet-mode
+                                                           host test (list of 2, deduped)
+PolicyDashboard eligibility check (isOwner/isRecipient) -> "eligibility …", "role default …"
+                                                           (claim enabled), wallet-mode host,
+                                                           "no wallet connected …"
+PolicyDashboard role-default effect (initial view)      -> "role default …", wallet-mode host
+CreateScreen balance display                            -> "CreateScreen: the balance covers
+                                                           every address …"
+Negative control (no address holds a role)              -> "… stays watch-only"
+
+Each mutation below reverts ONE consumer to the recommended address only and
+re-runs the whole spec (90 s per-test cap). Every mutation fails at least the
+test pinned to it; the baseline passes.
+
+=== BASELINE (no mutation) ===
+  6 passed (1.1m)
+
+=== MUTATION: identityFromSigner keeps only the recommended address (chain.ts) ===
+file: demo/src/chain.ts
+--- original
+return { signer, primary, addresses: [...byPrefix.values()] };
++++ mutated
+return { signer, primary, addresses: [primary] };
+--- result (e2e/multi-address.spec.ts)
+  1) e2e/multi-address.spec.ts:34:1 › CreateScreen: the balance covers every address, with the per-address split and the policy-owning address 
+  2) e2e/multi-address.spec.ts:60:1 › PolicyDashboard eligibility: a policy owned by the wallet's non-recommended address can be renewed, authorized by that address 
+  3) e2e/multi-address.spec.ts:91:1 › PolicyDashboard role default: a policy naming the wallet's non-recommended address as recipient opens on the recipient view and claims with it 
+  4) e2e/multi-address.spec.ts:144:1 › wallet mode: an injected host signer's non-recommended address counts for both roles 
+  5) e2e/multi-address.spec.ts:197:1 › PolicyDashboard with no wallet connected offers to connect, then recognises the role 
+  5 failed
+  1 passed (4.5m)
+
+=== MUTATION: eligibility check compares only the recommended address (PolicyDashboard.tsx) ===
+file: demo/src/components/PolicyDashboard.tsx
+--- original
+  const ownerAddress = addressForRole(account, status.ownerLockHashPrefix);
+  const recipientAddress = addressForRole(account, status.recipientLockHashPrefix);
++++ mutated
+  const ownerAddress = account?.primary.lockHashPrefix === status.ownerLockHashPrefix ? account?.primary : undefined;
+  const recipientAddress = account?.primary.lockHashPrefix === status.recipientLockHashPrefix ? account?.primary : undefined;
+--- result (e2e/multi-address.spec.ts)
+  1) e2e/multi-address.spec.ts:60:1 › PolicyDashboard eligibility: a policy owned by the wallet's non-recommended address can be renewed, authorized by that address 
+  2) e2e/multi-address.spec.ts:91:1 › PolicyDashboard role default: a policy naming the wallet's non-recommended address as recipient opens on the recipient view and claims with it 
+  3) e2e/multi-address.spec.ts:144:1 › wallet mode: an injected host signer's non-recommended address counts for both roles 
+  4) e2e/multi-address.spec.ts:197:1 › PolicyDashboard with no wallet connected offers to connect, then recognises the role 
+  4 failed
+  2 passed (2.5m)
+
+=== MUTATION: role-default effect compares only the recommended address (PolicyDashboard.tsx) ===
+file: demo/src/components/PolicyDashboard.tsx
+--- original
+    const isOwner = holdsRole(account, status.ownerLockHashPrefix);
+    const isRecipient = holdsRole(account, status.recipientLockHashPrefix);
++++ mutated
+    const isOwner = account?.primary.lockHashPrefix === status.ownerLockHashPrefix;
+    const isRecipient = account?.primary.lockHashPrefix === status.recipientLockHashPrefix;
+--- result (e2e/multi-address.spec.ts)
+  1) e2e/multi-address.spec.ts:91:1 › PolicyDashboard role default: a policy naming the wallet's non-recommended address as recipient opens on the recipient view and claims with it 
+  2) e2e/multi-address.spec.ts:144:1 › wallet mode: an injected host signer's non-recommended address counts for both roles 
+  2 failed
+  4 passed (1.9m)
+
+=== MUTATION: balance display reads only the recommended address (CreateScreen.tsx) ===
+file: demo/src/components/CreateScreen.tsx
+--- original
+Promise.all(account.addresses.map((a) => client.getBalanceSingle(a.script)))
++++ mutated
+Promise.all([account.primary].map((a) => client.getBalanceSingle(a.script)))
+--- result (e2e/multi-address.spec.ts)
+  1) e2e/multi-address.spec.ts:34:1 › CreateScreen: the balance covers every address, with the per-address split and the policy-owning address 
+  1 failed
+  5 passed (1.2m)
+

@@ -1,35 +1,29 @@
 import { ReactNode, useEffect, useState } from "react";
 import { ccc } from "@ckb-ccc/connector-react";
 import { DEFAULT_DURATION_EPOCHS } from "../../../sdk/src/index.js";
-import {
-  Identity,
-  client,
-  errorMessage,
-  formatCkb,
-  scriptFromAddress,
-  shortHex,
-  tranfr,
-} from "../chain";
+import { Identity, client, errorMessage, formatCkb, scriptFromAddress, shortHex, tranfr } from "../chain";
+import type { LegacyKey } from "../App";
 import { HostAccount } from "../host";
 import { TrackedCell, cellKey } from "../types";
 import { BrandLockup } from "./BrandLockup";
-import { KeyCard } from "./KeyCard";
 
 // A Tranfr cell occupies 113 CKB; renewals pay their fee out of the cell, so leave headroom.
 const MIN_CAPACITY_CKB = 120;
 
 interface CreateScreenProps {
-  ownerKey?: ccc.Hex;
-  recipientKey?: ccc.Hex;
-  owner?: Identity;
-  recipient?: Identity;
-  onOwnerKey: (key: ccc.Hex | undefined) => void;
-  onRecipientKey: (key: ccc.Hex | undefined) => void;
+  /** The connected wallet (or injected host signer), with every address it controls. */
+  account?: Identity;
+  /** Why the account couldn't be read, if it couldn't. */
+  accountError?: string;
+  /** Bumped by the app's refresh timer; balances re-read on each tick. */
+  refreshToken: number;
+  /** Keys an earlier version of the demo generated and left in this browser. */
+  legacyKeys: LegacyKey[];
+  onDeleteLegacyKeys: () => void;
   cells: TrackedCell[];
-  /** Embedded in a wallet: the user is already signed in (see host.ts). */
+  /** Embedded in a wallet: no connect step when a host injected its signer (see host.ts). */
   walletMode: boolean;
   host?: HostAccount;
-  hostIdentity?: Identity;
   live: boolean;
   chainLine: ReactNode;
   onTrack: (cell: TrackedCell) => void;
@@ -40,19 +34,19 @@ interface CreateScreenProps {
 }
 
 /**
- * The prototype's "Create recovery policy" screen.
- *
- * In wallet mode it is the prototype's form: the signed-in account owns and
- * funds the policy, so the only inputs are the recipient, the amount to
- * protect, and the inactivity window. Standalone, it also carries the key and
- * wallet setup the demo needs to stand on its own.
+ * The prototype's "Create recovery policy" screen. The signed-in account —
+ * a host wallet's signer, or a wallet connected through CCC — owns and funds
+ * the policy; the recipient is named by address and later claims by
+ * connecting their own wallet.
  */
 export function CreateScreen(props: CreateScreenProps) {
-  const { ownerKey, recipientKey, owner, recipient, cells, walletMode, host, hostIdentity, live, chainLine } = props;
+  const { account, accountError, refreshToken, legacyKeys, cells, walletMode, host, live, chainLine } = props;
   const { open, disconnect, wallet } = ccc.useCcc();
-  const connector = ccc.useSigner();
-  const [walletAddress, setWalletAddress] = useState<string>();
-  const [walletBalance, setWalletBalance] = useState<bigint>();
+  // Per address, in `account.addresses` order, kept with the account they were
+  // read for: a render can pair a new account with the previous one's values
+  // until the effect below has run, and those must not be shown.
+  const [balances, setBalances] = useState<{ account: Identity; values: bigint[] }>();
+  const [revealLegacy, setRevealLegacy] = useState(false);
   const [recipientAddress, setRecipientAddress] = useState("");
   const [capacity, setCapacity] = useState("200");
   const [duration, setDuration] = useState(DEFAULT_DURATION_EPOCHS.toString());
@@ -61,10 +55,6 @@ export function CreateScreen(props: CreateScreenProps) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [loadTxHash, setLoadTxHash] = useState("");
   const [loadIndex, setLoadIndex] = useState("0");
-
-  // In wallet mode the signed-in account pays for the cell, through its own
-  // signer (never a private key this app holds); standalone, a CCC connector does.
-  const signer = walletMode ? host?.signer : connector;
 
   useEffect(() => {
     if (copyState !== "copied") return;
@@ -83,20 +73,19 @@ export function CreateScreen(props: CreateScreenProps) {
 
   useEffect(() => {
     let cancelled = false;
-    setWalletAddress(undefined);
-    setWalletBalance(undefined);
-    if (!signer) return;
-    (async () => {
-      const [address, balance] = await Promise.all([signer.getRecommendedAddress(), signer.getBalance()]);
-      if (!cancelled) {
-        setWalletAddress(address);
-        setWalletBalance(balance);
-      }
-    })().catch((err) => !cancelled && setError(errorMessage(err)));
+    if (!account) return;
+    Promise.all(account.addresses.map((a) => client.getBalanceSingle(a.script)))
+      .then((values) => !cancelled && setBalances({ account, values }))
+      .catch((err) => !cancelled && setError(errorMessage(err)));
     return () => {
       cancelled = true;
     };
-  }, [signer, busy]);
+  }, [account, busy, refreshToken]);
+
+  const current = balances && balances.account === account ? balances.values : undefined;
+  const totalBalance = current?.reduce((sum, value) => sum + value, 0n);
+  const addressCount = account?.addresses.length ?? 0;
+  const ownerAddress = account?.primary.address;
 
   const capacityNumber = Number(capacity);
   const durationNumber = Number(duration);
@@ -106,40 +95,32 @@ export function CreateScreen(props: CreateScreenProps) {
       : !Number.isInteger(durationNumber) || durationNumber < 1
         ? "Inactivity period must be a whole number of epochs, at least 1."
         : undefined;
-  const missing = walletMode
-    ? !hostIdentity
+  const missing = !account
+    ? host
       ? "the signed-in account"
-      : !recipientAddress.trim()
-        ? "a recovery recipient address"
-        : undefined
-    : !owner
-      ? "an owner key"
-      : !recipient
-        ? "a recipient key"
-        : !connector
-          ? "a connected wallet"
-          : undefined;
+      : "a connected wallet"
+    : !recipientAddress.trim()
+      ? "a recovery recipient address"
+      : undefined;
 
   const loadIndexNumber = Number(loadIndex);
   const canLoad =
     /^0x[0-9a-fA-F]{64}$/.test(loadTxHash.trim()) && Number.isInteger(loadIndexNumber) && loadIndexNumber >= 0;
 
   async function create() {
-    const ownerIdentity = walletMode ? hostIdentity : owner;
-    if (!signer || !ownerIdentity || inputError || missing) return;
+    if (!account || inputError || missing) return;
     setBusy(true);
     setError(undefined);
     try {
-      const recipientLock = walletMode ? await scriptFromAddress(recipientAddress) : recipient!.script;
       const tx = await tranfr.createTranfr({
-        ownerLock: ownerIdentity.script,
-        recipientLock,
+        ownerLock: account.primary.script,
+        recipientLock: await scriptFromAddress(recipientAddress),
         capacity: ccc.fixedPointFrom(capacity),
         durationEpochs: BigInt(durationNumber),
       });
-      await tx.completeInputsByCapacity(signer);
-      await tx.completeFeeBy(signer);
-      const txHash = await signer.sendTransaction(tx);
+      await tx.completeInputsByCapacity(account.signer);
+      await tx.completeFeeBy(account.signer);
+      const txHash = await account.signer.sendTransaction(tx);
       props.onLog("Create submitted, waiting for it to be committed…", txHash);
       await client.waitTransaction(txHash, 0, 180_000);
       props.onLog("Tranfr cell created.", txHash);
@@ -162,10 +143,10 @@ export function CreateScreen(props: CreateScreenProps) {
         <header className="dashboard-topbar create-policy-topbar">
           <BrandLockup live={live} />
           <div className="topbar-actions">
-            {walletMode ? (
-              <span className="account-chip" title={walletAddress}>
-                <span className="mono">{walletAddress ? shortHex(walletAddress, 8) : "…"}</span>
-                {walletBalance !== undefined && <b>{formatCkb(walletBalance)} CKB</b>}
+            {walletMode && ownerAddress ? (
+              <span className="account-chip" title={ownerAddress}>
+                <span className="mono">{shortHex(ownerAddress, 8)}</span>
+                {totalBalance !== undefined && <b>{formatCkb(totalBalance)} CKB</b>}
               </span>
             ) : (
               <span className="network-badge">CKB TESTNET</span>
@@ -188,131 +169,138 @@ export function CreateScreen(props: CreateScreenProps) {
             <span>Create a Tranfr</span>
           </div>
 
-          {walletMode ? (
-            host?.simulated && (
-              <p className="notice">
-                No wallet host detected, so the demo generated a <strong>testnet-only, throwaway</strong> signed-in
-                account below and keeps its key unencrypted in this browser&rsquo;s local storage. Fund it from the
-                testnet faucet before deploying, and never fund it with anything you'd mind losing. A real host sets{" "}
-                <span className="mono">window.__TRANFR_HOST__</span> to its own signer instead.
+          <p className="notice">
+            <strong>Testnet only.</strong> Use a wallet on CKB testnet. This page never asks for or stores a private
+            key: your wallet signs every transaction.
+          </p>
+
+          {legacyKeys.length > 0 && (
+            <div className="notice legacy-keys">
+              <p>
+                This browser still holds {legacyKeys.length === 1 ? "a private key" : `${legacyKeys.length} private keys`}{" "}
+                generated by an earlier version of this demo. Testnet CKB or policies they control can only be
+                reached with them, so copy them before deleting.
               </p>
-            )
-          ) : (
-            <p className="notice">
-              <strong>Testnet only.</strong> Owner and recipient keys are generated and stored unencrypted in this
-              browser&rsquo;s local storage. These are throwaway keys for trying the demo — never import or use one
-              that holds real funds.
-            </p>
+              {revealLegacy && (
+                <ul>
+                  {legacyKeys.map((key) => (
+                    <li key={key.name}>
+                      {key.label}: <span className="mono wrap selectable">{key.value}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="key-actions">
+                <button type="button" className="ghost-button" onClick={() => setRevealLegacy(!revealLegacy)}>
+                  {revealLegacy ? "Hide keys" : "Show keys"}
+                </button>
+                <button type="button" className="ghost-button" onClick={props.onDeleteLegacyKeys}>
+                  Delete them
+                </button>
+              </div>
+            </div>
           )}
 
           <div className="chain-line">{chainLine}</div>
 
-          {walletMode ? (
-            <section className="form-section">
-              <h2 className="form-section-title">Owner</h2>
-              <div className="wallet-row">
-                <span className="network-badge">{host?.name ?? "Wallet account"}</span>
-                <span className="mono" title={walletAddress}>
-                  {walletAddress ?? "…"}
-                </span>
-                {walletAddress && (
-                  <button type="button" className="ghost-button" onClick={() => copyAddress(walletAddress)}>
+          <section className="form-section">
+            <h2 className="form-section-title">Your wallet</h2>
+            {account ? (
+              <>
+                <div className="wallet-row">
+                  <span className="network-badge">{host?.name ?? wallet?.name ?? "Wallet"}</span>
+                  <span className="mono" title={account.primary.address}>
+                    {shortHex(account.primary.address, 10)}
+                  </span>
+                  <button type="button" className="ghost-button" onClick={() => copyAddress(account.primary.address)}>
                     {copyState === "copied" ? "Copied" : "Copy address"}
                   </button>
-                )}
-              </div>
-              {walletAddress && copyState === "failed" && (
-                <p className="hint">
-                  Couldn&rsquo;t copy automatically. Select the address and copy it:{" "}
-                  <span className="mono wrap selectable">{walletAddress}</span>
-                </p>
-              )}
-            </section>
-          ) : (
-            <>
-              <section className="form-section">
-                <h2 className="form-section-title">Owner and recipient keys</h2>
-                <div className="key-grid">
-                  <KeyCard
-                    title="Owner key"
-                    description="Signs renewals and reclaims. Needs a small testnet balance of its own: the lock has no signature to check, so authorizing a spend means this address must supply a spendable cell."
-                    privateKey={ownerKey}
-                    identity={owner}
-                    onChange={props.onOwnerKey}
-                  />
-                  <KeyCard
-                    title="Recipient key"
-                    description="Can claim the cell once the deadline passes. Also needs a small testnet balance of its own, for the same reason."
-                    privateKey={recipientKey}
-                    identity={recipient}
-                    onChange={props.onRecipientKey}
-                  />
-                </div>
-              </section>
-
-              <section className="form-section">
-                <h2 className="form-section-title">Funding wallet</h2>
-                <div className="wallet-row">
-                  {wallet ? (
-                    <>
-                      <span className="network-badge">{wallet.name}</span>
-                      <span className="mono" title={walletAddress}>
-                        {walletAddress ? shortHex(walletAddress, 10) : "…"}
-                      </span>
-                      {walletAddress && (
-                        <button type="button" className="ghost-button" onClick={() => copyAddress(walletAddress)}>
-                          {copyState === "copied" ? "Copied" : "Copy address"}
-                        </button>
-                      )}
-                      {walletBalance !== undefined && <span>{ccc.fixedPointToString(walletBalance)} CKB</span>}
-                      <button type="button" className="ghost-button" onClick={disconnect}>
-                        Disconnect
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" className="amber-button" onClick={open}>
-                        Connect wallet
-                      </button>
-                      <span>
-                        A CCC wallet pays for the new cell. Wallet connectors can&rsquo;t sign as Tranfr owner or
-                        recipient: the lock only accepts plain secp256k1 signatures.
-                      </span>
-                    </>
+                  {!host && (
+                    <button type="button" className="ghost-button" onClick={disconnect}>
+                      Disconnect
+                    </button>
                   )}
                 </div>
-                {wallet && walletAddress && copyState === "failed" && (
+                <p className="hint wallet-balance">
+                  {totalBalance === undefined ? (
+                    "Reading balance…"
+                  ) : (
+                    <>
+                      Balance: <b>{formatCkb(totalBalance)} CKB</b>
+                      {addressCount > 1 ? ` across this wallet's ${addressCount} addresses` : ""}
+                    </>
+                  )}
+                </p>
+                {totalBalance === 0n && (
                   <p className="hint">
-                    Couldn&rsquo;t copy automatically. Select the address and copy it:{" "}
-                    <span className="mono wrap selectable">{walletAddress}</span>
+                    This wallet has no testnet CKB yet. Fund it from the testnet faucet before creating, renewing,
+                    reclaiming or claiming.
                   </p>
                 )}
-              </section>
-            </>
-          )}
+                {addressCount > 1 && (
+                  <details className="wallet-addresses">
+                    <summary>This wallet controls {addressCount} addresses</summary>
+                    <ul>
+                      {account.addresses.map((a, i) => (
+                        <li key={a.lockHashPrefix}>
+                          <span className="mono wrap">{a.address}</span>{" "}
+                          {current?.[i] !== undefined && <b>{formatCkb(current[i])} CKB</b>}
+                          {i === 0 && <span className="account-tag"> owns new policies</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                <p className="hint">
+                  This wallet funds and owns the policies you create here. The recipient claims later by connecting
+                  their own wallet; give them a policy&rsquo;s transaction hash to track. Renewing, reclaiming and
+                  claiming each need a little CKB in the acting wallet, which is how that wallet authorizes the
+                  spend.
+                </p>
+                {copyState === "failed" && (
+                  <p className="hint">
+                    Couldn&rsquo;t copy automatically. Select the address and copy it:{" "}
+                    <span className="mono wrap selectable">{account.primary.address}</span>
+                  </p>
+                )}
+              </>
+            ) : accountError ? (
+              <p className="error">Couldn&rsquo;t read the wallet&rsquo;s addresses: {accountError}</p>
+            ) : host ? (
+              <p className="hint">Reading {host.name}&rsquo;s account…</p>
+            ) : wallet ? (
+              <p className="hint">Reading your {wallet.name} wallet…</p>
+            ) : (
+              <div className="wallet-row">
+                <button type="button" className="amber-button" onClick={open}>
+                  Connect wallet
+                </button>
+                <span>
+                  Any wallet CCC supports works (JoyID, MetaMask, UniSat, OKX and more). The lock checks only that
+                  the transaction includes an input from the owner&rsquo;s or recipient&rsquo;s own address.
+                </span>
+              </div>
+            )}
+          </section>
 
           <section className="form-section">
             <h2 className="form-section-title">Policy</h2>
 
-            {walletMode && (
-              <>
-                <label className="field-label" htmlFor="recipient">
-                  Enter recipient address
-                </label>
-                <input
-                  id="recipient"
-                  className="field-control mono"
-                  value={recipientAddress}
-                  onChange={(event) => setRecipientAddress(event.target.value)}
-                  placeholder="ckt1…"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-              </>
-            )}
+            <label className="field-label" htmlFor="recipient">
+              Enter recipient address
+            </label>
+            <input
+              id="recipient"
+              className="field-control mono"
+              value={recipientAddress}
+              onChange={(event) => setRecipientAddress(event.target.value)}
+              placeholder="ckt1…"
+              spellCheck={false}
+              autoComplete="off"
+            />
 
-            <label className={`field-label${walletMode ? " period-label" : ""}`} htmlFor="capacity">
-              {walletMode ? "Amount to protect (CKB)" : "Capacity (CKB)"}
+            <label className="field-label period-label" htmlFor="capacity">
+              Amount to protect (CKB)
             </label>
             <input
               id="capacity"
@@ -362,7 +350,7 @@ export function CreateScreen(props: CreateScreenProps) {
           </button>
 
           <section className="form-section tracked-section">
-            <h2 className="form-section-title">{walletMode ? "Your policies" : "Tracked policies"}</h2>
+            <h2 className="form-section-title">Your policies</h2>
             {cells.length === 0 ? (
               <p className="hint">No policies tracked yet. Deploy one above, or paste an existing out point.</p>
             ) : (

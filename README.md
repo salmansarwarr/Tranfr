@@ -178,8 +178,9 @@ await tx.completeInputsByCapacity(signer);
 await tx.completeFeeBy(signer);
 await signer.sendTransaction(tx);
 
-// Status, renew, reclaim, claim. Each builder adds one of the signer's own
-// cells as the authorizing input, pays the fee from it, and signs with it.
+// Status, renew, reclaim, claim. Each builder adds a cell from whichever of
+// the signer's addresses holds that role as the authorizing input, pays the
+// fee, and signs (sdk/tests/client.test.ts covers every call here).
 const status = await tranfr.getTranfrStatus(outPoint);
 const renew = await tranfr.renewTranfr({ cell: status.cell, ownerSigner });
 const reclaim = await tranfr.buildOwnerReclaim({ cell: status.cell, ownerSigner });
@@ -193,25 +194,35 @@ Demo:
 cd demo && npm install && npm run dev
 ```
 
-The demo stores keys unencrypted in the browser's local storage: the
-standalone owner/recipient keys, and (in wallet mode, only when no real host
-is injected) a generated stand-in account. These are testnet-only, throwaway
-keys — never import or generate one that holds real funds, on testnet or
-otherwise.
+Both roles use a wallet connected through CCC (JoyID, MetaMask, UniSat, OKX
+and the other wallets CCC supports) on CKB testnet. The page never generates,
+asks for or stores a private key; the only thing it keeps in local storage is
+the list of tracked policies. Older versions generated keys in the page; it
+deletes any such leftovers on load (`demo/e2e/wallet-mode.spec.ts`).
+
+The owner connects their wallet, which funds and owns the policies they
+create, and names the recipient by address. The recipient opens the demo
+with their own wallet connected, tracks the policy by its transaction hash,
+and claims after the deadline. Any of a wallet's addresses counts for a role
+— CCC's MetaMask signer, for one, reports three CKB addresses for one
+account — and the dashboard checks them all (`demo/e2e/multi-address.spec.ts`).
+Renewing, reclaiming and claiming each need a little CKB in the acting
+wallet, because an input from that wallet's own address is what authorizes
+the spend.
 
 It has two screens, following the `create-tranfr-policy` design prototype: a
-**Create recovery policy** form (owner and recipient keys, funding wallet,
-capacity, inactivity period) and a per-policy **dashboard** (lifecycle,
-protected assets, countdown to the deadline, owner and recipient accounts,
+**Create recovery policy** form (your wallet, recipient address, amount,
+inactivity period) and a per-policy **dashboard** (lifecycle, protected
+assets, countdown to the deadline, owner and recipient accounts,
 owner/recipient controls, and an activity ledger). Deploying or opening a
 policy moves to its dashboard; **Reset** in the topbar goes back to the form.
 
 ### Wallet mode
 
 Tranfr is meant to sit inside a wallet, where the user is already signed in.
-Wallet mode renders that flow: no key setup and no connect step, just the
-recipient, the amount and the inactivity period, with the signed-in account
-owning and funding the policy.
+Wallet mode renders that flow: no connect step, just the recipient, the
+amount and the inactivity period, with the signed-in account owning and
+funding the policy and claiming any policy that names it recipient.
 
 Turn it on with `?mode=wallet`, `VITE_WALLET_MODE=1`, or by having the host
 inject itself before the app boots:
@@ -221,16 +232,15 @@ window.__TRANFR_HOST__ = { name: "Acme Wallet", signer: myCccSigner };
 ```
 
 `myCccSigner` is a `ccc.Signer` the host already has (a browser-extension
-wallet, hardware wallet, or any other CCC-supported signer) — this app never
-asks for, stores, or sees a private key in wallet mode. With no host present
-the demo generates a throwaway test-key account itself and keeps the key in
-local storage; fund that address from the faucet before deploying.
+wallet, hardware wallet, or any other CCC-supported signer); the app never
+sees a private key (`demo/e2e/wallet-mode.spec.ts`). With `?mode=wallet` and
+no host injected, the page asks the user to connect a wallet through CCC
+instead.
 
 The signer is passed straight through to the SDK's renew/reclaim/claim
 builders (`ownerSigner`/`recipientSigner`). Since authorization is delegated
 (`docs/security-model.md`), any lock the host already uses works; see
-`demo/src/host.ts` for the full interface and the test-key fallback it uses
-only when no host is injected.
+`demo/src/host.ts` for the full interface.
 
 ### Deploying the demo
 
@@ -326,13 +336,19 @@ transaction hash is in [`docs/testnet-evidence.md`](docs/testnet-evidence.md).
 The prior (signature-based, v1) evidence in that same file is kept only as a
 historical record.
 
-The demo UI was also clicked through on testnet with Playwright
-(`demo/e2e/`): keys generated in the UI, a wallet connected through the CCC
-connector, then create, renew, reclaim and claim, with screenshots. That run
-predates this revision and has not been repeated against the new deployment.
+The demo UI was also clicked through on testnet against the current
+deployment with Playwright (`demo/e2e/lifecycle.spec.ts`), using two wallets
+connected through the CCC connector, one per role, each in its own browser:
+the owner's wallet creates, renews and reclaims; the recipient's wallet
+tracks a policy and claims it after the deadline. Both wallets are test
+wallets that CCC drives the way it drives MetaMask, so both roles were
+Omnilock addresses. One problem showed up: pages left open for hours stopped
+reflecting the chain, and the claim only went through after reopening them
+(details and transactions in [`docs/testnet-evidence.md`](docs/testnet-evidence.md));
+until that's fixed, reload before claiming.
 
-**Not yet verified:** the demo UI against the redeployed contract, a real
-wallet (JoyID, MetaMask) behind the connector, a rebuild by a third party
+**Not yet verified:** a real wallet (JoyID, MetaMask) behind the connector
+rather than the test wallet, why long-open pages stop updating, a rebuild by a third party
 (the only rebuilds so far are this project's own CI and development
 machine), and an external audit.
 
@@ -349,7 +365,8 @@ machine), and an external audit.
 | Done | Redeploy the input-presence-authorization binary to testnet |
 | Done | Re-run the plain, UDT, and non-secp256k1-lock lifecycles on testnet against the new deployment ([evidence](docs/testnet-evidence.md)) |
 | Done | Fix the typed-cell refund rule's cross-lock-group gap (issue #1): anchor each group's refund to a position unique to that group instead of scanning outputs transaction-wide; redeployed and re-verified on testnet |
-| Next | Re-run the demo UI click-through against the new deployment; try the demo with a real wallet (JoyID, MetaMask) |
+| Done | Both roles use wallets connected through CCC; demo click-through on testnet with two wallets ([evidence](docs/testnet-evidence.md)) |
+| Next | Fix long-open pages that stop reflecting the chain; try the demo with a real wallet (JoyID, MetaMask) |
 | Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell); build reproduction by a third party; external audit |
 | Future | Multi-recipient/threshold recovery |
 

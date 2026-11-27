@@ -4,6 +4,8 @@ import { DEFAULT_DURATION_EPOCHS, TranfrStatus } from "../../../sdk/src/index.js
 import {
   ChainClock,
   Identity,
+  addressForRole,
+  holdsRole,
   client,
   epochToNumber,
   errorMessage,
@@ -23,14 +25,16 @@ import { BrandLockup } from "./BrandLockup";
 interface PolicyDashboardProps {
   cell: TrackedCell;
   cells: TrackedCell[];
-  owner?: Identity;
-  recipient?: Identity;
+  /** The signed-in wallet; it acts as owner or recipient when one of its addresses holds that role. */
+  account?: Identity;
+  /** Why the account couldn't be read, if it couldn't. */
+  accountError?: string;
+  /** Opens the CCC connector; absent when an injected host provides the account. */
+  onConnect?: () => void;
   clock?: ChainClock;
   now: number;
   refreshToken: number;
   entries: LogEntry[];
-  /** Embedded in a wallet: both roles resolve against the signed-in account. */
-  walletMode: boolean;
   live: boolean;
   onSelect: (cell: TrackedCell) => void;
   onBack: () => void;
@@ -53,7 +57,7 @@ function countdownCells(ms: number | undefined): [string, string][] {
 }
 
 export function PolicyDashboard(props: PolicyDashboardProps) {
-  const { cell, cells, owner, recipient, clock, now, refreshToken, entries, walletMode, live } = props;
+  const { cell, cells, account, accountError, onConnect, clock, now, refreshToken, entries, live } = props;
   const [status, setStatus] = useState<TranfrStatus>();
   const [loadError, setLoadError] = useState<string>();
   const [busy, setBusy] = useState<string>();
@@ -85,13 +89,14 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
     };
   }, [cell.txHash, cell.index, refreshToken]);
 
-  // Open the dashboard in the role the loaded keys can actually act in.
+  // Open the dashboard in the role the wallet can act in — any of its
+  // addresses counts, not just the recommended one.
   useEffect(() => {
     if (!status) return;
-    const isOwner = owner?.lockHashPrefix === status.ownerLockHashPrefix;
-    const isRecipient = recipient?.lockHashPrefix === status.recipientLockHashPrefix;
+    const isOwner = holdsRole(account, status.ownerLockHashPrefix);
+    const isRecipient = holdsRole(account, status.recipientLockHashPrefix);
     setViewingAs(!isOwner && isRecipient ? "recipient" : "owner");
-  }, [status?.ownerLockHashPrefix, status?.recipientLockHashPrefix, owner?.lockHashPrefix, recipient?.lockHashPrefix]);
+  }, [status?.ownerLockHashPrefix, status?.recipientLockHashPrefix, account]);
 
   async function run(label: string, build: () => Promise<ccc.Transaction>, after: (txHash: ccc.Hex) => void) {
     setBusy(label);
@@ -167,8 +172,10 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
 
   const deadlineEpoch = sinceToEpoch(status.deadlineSince);
   const currentEpoch = sinceToEpoch(status.currentEpochSince);
-  const isOwner = owner?.lockHashPrefix === status.ownerLockHashPrefix;
-  const isRecipient = recipient?.lockHashPrefix === status.recipientLockHashPrefix;
+  const ownerAddress = addressForRole(account, status.ownerLockHashPrefix);
+  const recipientAddress = addressForRole(account, status.recipientLockHashPrefix);
+  const isOwner = ownerAddress !== undefined;
+  const isRecipient = recipientAddress !== undefined;
   const claimable = status.isClaimable;
   const deadlineMs = clock ? estimateEpochTimeMs(clock, epochToNumber(deadlineEpoch)) : undefined;
   const remainingMs = deadlineMs === undefined ? undefined : deadlineMs - now;
@@ -195,7 +202,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   async function heartbeat() {
     await run(
       "Renew",
-      async () => tranfr.renewTranfr({ cell: status!.cell, ownerSigner: owner!.signer }),
+      async () => tranfr.renewTranfr({ cell: status!.cell, ownerSigner: account!.signer }),
       (txHash) => props.onRenewed(txHash, cell.durationEpochs),
     );
   }
@@ -208,7 +215,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
       async () =>
         tranfr.renewTranfr({
           cell: status!.cell,
-          ownerSigner: owner!.signer,
+          ownerSigner: account!.signer,
           newDurationEpochs: epochs ? BigInt(Number(epochs)) : undefined,
           allowEarlierDeadline: allowEarlier,
           newRecipientLock: newRecipient.trim() ? await scriptFromAddress(newRecipient) : undefined,
@@ -274,14 +281,20 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                 <span>OWNER</span>
                 <strong title={status.ownerLockHashPrefix}>{shortHex(status.ownerLockHashPrefix)}</strong>
                 <p>{claimable ? "Can still spend · reclaim" : "Can spend · heartbeat · reclaim"}</p>
-                {isOwner && <span className="account-tag">{walletMode ? "your account" : "your owner key"}</span>}
+                {ownerAddress && (
+                  <span className="account-tag" title={ownerAddress.address}>
+                    your wallet{ownerAddress !== account?.primary ? " (another of its addresses)" : ""}
+                  </span>
+                )}
               </div>
               <div className="account-card">
                 <span>RECOVERY RECIPIENT</span>
                 <strong title={status.recipientLockHashPrefix}>{shortHex(status.recipientLockHashPrefix)}</strong>
                 <p>{claimable ? "Can claim (now)" : "Blocked by time-lock"}</p>
-                {isRecipient && (
-                  <span className="account-tag">{walletMode ? "your account" : "your recipient key"}</span>
+                {recipientAddress && (
+                  <span className="account-tag" title={recipientAddress.address}>
+                    your wallet{recipientAddress !== account?.primary ? " (another of its addresses)" : ""}
+                  </span>
                 )}
               </div>
             </div>
@@ -297,6 +310,22 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                 </h2>
               </div>
 
+              {!account && (
+                <div className="role-controls-message">
+                  {accountError
+                    ? `Couldn't read the wallet's addresses: ${accountError}`
+                    : onConnect
+                      ? "No wallet connected. Connect the wallet that owns this policy, or the one it names as recipient."
+                      : "Reading the host wallet's account…"}
+                  {!accountError && onConnect && (
+                    <div className="dashboard-actions-stacked owner-followup-actions">
+                      <button type="button" className="amber-button" onClick={onConnect}>
+                        Connect wallet
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               {isTyped && (
                 <p className="role-controls-message">
                   This policy protects a typed cell (e.g. a UDT). This demo doesn&rsquo;t collect that type
@@ -309,9 +338,9 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                 <>
                   <p className="role-controls-message">
                     {!isOwner
-                      ? walletMode
-                        ? "This policy is owned by another account, so you can watch it but not act as owner."
-                        : "The loaded owner key doesn't match this policy, so you can watch it but not act as owner."
+                      ? account
+                        ? "None of your wallet's addresses owns this policy, so you can watch it but not act as owner."
+                        : "Connect the owner's wallet to act as owner."
                       : claimable
                         ? "Deadline has passed. You can still reclaim — crossing the deadline never removes your right to your own assets."
                         : "Your assets remain under your control. Send a heartbeat to reset the recovery timer."}
@@ -335,7 +364,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                           async () =>
                             tranfr.buildOwnerReclaim({
                               cell: status.cell,
-                              ownerSigner: owner!.signer,
+                              ownerSigner: account!.signer,
                               toLock: reclaimTo.trim() ? await scriptFromAddress(reclaimTo) : undefined,
                             }),
                           props.onSpent,
@@ -389,15 +418,6 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         onChange={(event) => setNewRecipient(event.target.value)}
                         placeholder="ckt1…"
                       />
-                      {!walletMode && recipient && !isRecipient && (
-                        <button
-                          type="button"
-                          className="link-action"
-                          onClick={() => setNewRecipient(recipient.address)}
-                        >
-                          Use the loaded recipient key
-                        </button>
-                      )}
 
                       <label className="field-label" htmlFor="reclaim-to">
                         Reclaim to address (optional)
@@ -407,7 +427,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         className="field-control mono"
                         value={reclaimTo}
                         onChange={(event) => setReclaimTo(event.target.value)}
-                        placeholder="Defaults to the owner key"
+                        placeholder="Defaults to your wallet"
                       />
 
                       <div className="dashboard-actions-stacked owner-followup-actions">
@@ -427,9 +447,9 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                 <>
                   <p className="role-controls-message">
                     {!isRecipient
-                      ? walletMode
-                        ? "This policy names another account as its recovery recipient; they claim from their own wallet."
-                        : "The loaded recipient key doesn't match this policy, so you can watch it but not claim."
+                      ? account
+                        ? "This policy names another wallet as its recovery recipient; they claim by connecting it."
+                        : "Connect the recipient's wallet to claim."
                       : claimable
                         ? "Open. You may claim now — but the owner can still reclaim first. Whoever's transaction lands first wins."
                         : "The recovery window is not open yet. You may claim after the deadline if the owner has not reclaimed."}
@@ -444,7 +464,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         async () =>
                           tranfr.buildRecoveryClaim({
                             cell: status.cell,
-                            recipientSigner: recipient!.signer,
+                            recipientSigner: account!.signer,
                             toLock: claimTo.trim() ? await scriptFromAddress(claimTo) : undefined,
                           }),
                         props.onSpent,
@@ -461,7 +481,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                     className="field-control mono"
                     value={claimTo}
                     onChange={(event) => setClaimTo(event.target.value)}
-                    placeholder="Defaults to the recipient key"
+                    placeholder="Defaults to your wallet"
                   />
                 </>
               )}
