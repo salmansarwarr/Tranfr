@@ -1,0 +1,129 @@
+Long-open page diagnostic, and why two live runs appeared to hang
+==================================================================
+
+Question: in two live testnet runs (2026-11-20 and 2026-11-26/27) a page left
+open for hours never showed a policy's deadline as passed. Was that the app?
+
+Method: one demo page (Vite dev server, as the e2e specs use) left open
+against real testnet; every 5 minutes it records the tip epoch the page shows
+(refreshed by the app every 30 s), WebSocket frames, console errors and
+failed requests. Raw log below.
+
+Findings
+--------
+
+1. The page kept refreshing whenever the machine was awake: the displayed tip
+   advanced every sample (14266.668 -> 14267.017 over 09:52-11:22 UTC, then
+   14268.526 -> 14268.849 over 17:02-18:02 UTC).
+
+2. The gaps are the machine sleeping, not the page. System journal (+0500):
+      2026-11-27 16:33:39 suspend entry  ->  21:58:40 suspend exit
+   No sample was taken in that window because the test process itself was
+   suspended. Same pattern for both incidents:
+      2026-11-20  run waiting from 09:16; suspended 09:38 -> 14:46
+      2026-11-26  run waiting from ~19:18; suspended 19:55 -> 20:48, then
+                  22:15 -> 14:30 next day (A's and B's deadlines fell in it)
+
+3. What reset the page: as the network dropped at suspend (11:33:36 UTC
+   below), the Vite dev server's live-reload client reloaded the page. The
+   app came back on its create screen (which policy is open is in-memory
+   state), so a test waiting on the dashboard's DEADLINE PASSED badge could
+   never see it. The deployed site is a static build with no live-reload
+   client, so this reload doesn't happen there.
+
+4. The app recovers from sleep and network loss by itself: the page loaded at
+   11:33:38 UTC failed its first testnet WebSocket (ERR_INTERNET_DISCONNECTED)
+   just before the machine slept, and after waking reconnected (sockets=5)
+   and resumed updating the tip with no reload or user action.
+
+Conclusion: not an app bug. The hangs came from the test machine sleeping
+plus the dev server's reload. demo/e2e/lifecycle.spec.ts now waits for the
+deadline by polling the chain from Node and only then opens the wallets'
+pages, so a sleep during the wait can't reset what it's waiting on.
+
+Raw log
+-------
+2026-11-27T09:37:25.115Z console debug: [vite] connecting...
+2026-11-27T09:37:25.141Z console info: %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold
+2026-11-27T09:37:25.320Z console warning: Module "buffer" has been externalized for browser compatibility. Cannot access "buffer.Buffer" in client code. See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+2026-11-27T09:37:25.646Z console warning: Lit is in dev mode. Not recommended for production! See https://lit.dev/msg/dev-mode for more information.
+2026-11-27T09:37:25.665Z ws opened #1 ws://localhost:5181/?token=K-YisPyjYCVh
+2026-11-27T09:37:26.372Z console debug: [vite] connected.
+2026-11-27T09:37:26.650Z sample 0 sent=0 received=1 sockets=1 | Reading chain…
+2026-11-27T09:37:26.894Z ws opened #2 wss://testnet.ckb.dev/ws
+2026-11-27T09:42:26.725Z sample 1 sent=34 received=24 sockets=2 | Tip epoch 14266.638 · 1 epoch ≈ 4h 26m 47s (live, last 2000 blocks)
+2026-11-27T09:47:26.793Z sample 2 sent=29 received=19 sockets=2 | Tip epoch 14266.651 · 1 epoch ≈ 4h 27m 44s (live, last 2000 blocks)
+2026-11-27T09:52:26.851Z sample 3 sent=30 received=20 sockets=2 | Tip epoch 14266.668 · 1 epoch ≈ 4h 27m 47s (live, last 2000 blocks)
+2026-11-27T09:57:26.965Z sample 4 sent=29 received=18 sockets=2 | Tip epoch 14266.684 · 1 epoch ≈ 4h 28m 16s (live, last 2000 blocks)
+2026-11-27T10:02:27.064Z sample 5 sent=31 received=22 sockets=2 | Tip epoch 14266.703 · 1 epoch ≈ 4h 29m 13s (live, last 2000 blocks)
+2026-11-27T10:07:27.111Z sample 6 sent=30 received=20 sockets=2 | Tip epoch 14266.719 · 1 epoch ≈ 4h 29m 47s (live, last 2000 blocks)
+2026-11-27T10:12:27.165Z sample 7 sent=30 received=20 sockets=2 | Tip epoch 14266.738 · 1 epoch ≈ 4h 29m 25s (live, last 2000 blocks)
+2026-11-27T10:17:27.211Z sample 8 sent=30 received=20 sockets=2 | Tip epoch 14266.756 · 1 epoch ≈ 4h 29m 25s (live, last 2000 blocks)
+2026-11-27T10:22:27.262Z sample 9 sent=29 received=19 sockets=2 | Tip epoch 14266.774 · 1 epoch ≈ 4h 29m 41s (live, last 2000 blocks)
+2026-11-27T10:27:27.312Z sample 10 sent=30 received=20 sockets=2 | Tip epoch 14266.797 · 1 epoch ≈ 4h 27m 54s (live, last 2000 blocks)
+2026-11-27T10:32:27.358Z sample 11 sent=30 received=20 sockets=2 | Tip epoch 14266.819 · 1 epoch ≈ 4h 27m 16s (live, last 2000 blocks)
+2026-11-27T10:37:27.403Z sample 12 sent=30 received=20 sockets=2 | Tip epoch 14266.838 · 1 epoch ≈ 4h 26m 0s (live, last 2000 blocks)
+2026-11-27T10:42:27.456Z sample 13 sent=30 received=20 sockets=2 | Tip epoch 14266.856 · 1 epoch ≈ 4h 26m 39s (live, last 2000 blocks)
+2026-11-27T10:47:27.506Z sample 14 sent=30 received=20 sockets=2 | Tip epoch 14266.878 · 1 epoch ≈ 4h 26m 44s (live, last 2000 blocks)
+2026-11-27T10:52:27.564Z sample 15 sent=30 received=20 sockets=2 | Tip epoch 14266.897 · 1 epoch ≈ 4h 26m 11s (live, last 2000 blocks)
+2026-11-27T10:57:27.613Z sample 16 sent=30 received=20 sockets=2 | Tip epoch 14266.916 · 1 epoch ≈ 4h 25m 19s (live, last 2000 blocks)
+2026-11-27T11:02:27.666Z sample 17 sent=30 received=20 sockets=2 | Tip epoch 14266.937 · 1 epoch ≈ 4h 24m 9s (live, last 2000 blocks)
+2026-11-27T11:07:27.713Z sample 18 sent=30 received=20 sockets=2 | Tip epoch 14266.956 · 1 epoch ≈ 4h 24m 14s (live, last 2000 blocks)
+2026-11-27T11:12:27.756Z sample 19 sent=30 received=20 sockets=2 | Tip epoch 14266.976 · 1 epoch ≈ 4h 25m 1s (live, last 2000 blocks)
+2026-11-27T11:17:27.797Z sample 20 sent=30 received=20 sockets=2 | Tip epoch 14266.997 · 1 epoch ≈ 4h 24m 58s (live, last 2000 blocks)
+2026-11-27T11:22:27.837Z sample 21 sent=30 received=20 sockets=2 | Tip epoch 14267.017 · 1 epoch ≈ 4h 25m 5s (live, last 2000 blocks)
+2026-11-27T11:27:27.885Z sample 22 sent=30 received=20 sockets=2 | Tip epoch 14267.037 · 1 epoch ≈ 4h 24m 55s (live, last 2000 blocks)
+2026-11-27T11:32:27.951Z sample 23 sent=29 received=19 sockets=2 | Tip epoch 14267.054 · 1 epoch ≈ 4h 24m 9s (live, last 2000 blocks)
+2026-11-27T11:33:36.693Z ws closed wss://testnet.ckb.dev/ws
+2026-11-27T11:33:36.704Z ws closed ws://localhost:5181/?token=K-YisPyjYCVh
+2026-11-27T11:33:36.752Z requestfailed http://localhost:5181/ net::ERR_ABORTED
+2026-11-27T11:33:37.230Z console debug: [vite] connecting...
+2026-11-27T11:33:37.483Z ws opened #3 ws://localhost:5181/?token=K-YisPyjYCVh
+2026-11-27T11:33:37.677Z console debug: [vite] connected.
+2026-11-27T11:33:38.107Z console info: %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold
+2026-11-27T11:33:38.143Z console warning: Module "buffer" has been externalized for browser compatibility. Cannot access "buffer.Buffer" in client code. See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+2026-11-27T11:33:38.265Z console warning: Lit is in dev mode. Not recommended for production! See https://lit.dev/msg/dev-mode for more information.
+2026-11-27T11:33:38.896Z ws opened #4 wss://testnet.ckb.dev/ws
+2026-11-27T11:33:38.896Z ws error Error in connection establishment: net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.896Z console error: WebSocket connection to 'wss://testnet.ckb.dev/ws' failed: Error in connection establishment: net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.897Z ws closed wss://testnet.ckb.dev/ws
+2026-11-27T11:33:38.897Z requestfailed https://testnet.ckb.dev/ net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.897Z console error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.898Z requestfailed https://testnet.ckb.dev/ net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.898Z console error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.900Z requestfailed https://testnet.ckbapp.dev/ net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.900Z console error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.901Z requestfailed https://testnet.ckbapp.dev/ net::ERR_INTERNET_DISCONNECTED
+2026-11-27T11:33:38.901Z console error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+2026-11-27T16:59:08.185Z ws opened #5 wss://testnet.ckb.dev/ws
+2026-11-27T17:02:27.253Z sample 24 sent=27 received=19 sockets=5 | Tip epoch 14268.526 · 1 epoch ≈ 3h 40m 14s (live, last 2000 blocks)
+2026-11-27T17:07:27.308Z sample 25 sent=30 received=20 sockets=5 | Tip epoch 14268.549 · 1 epoch ≈ 3h 39m 20s (live, last 2000 blocks)
+2026-11-27T17:12:27.363Z sample 26 sent=30 received=20 sockets=5 | Tip epoch 14268.578 · 1 epoch ≈ 3h 37m 56s (live, last 2000 blocks)
+2026-11-27T17:17:27.420Z sample 27 sent=30 received=20 sockets=5 | Tip epoch 14268.608 · 1 epoch ≈ 3h 35m 48s (live, last 2000 blocks)
+2026-11-27T17:22:27.473Z sample 28 sent=30 received=20 sockets=5 | Tip epoch 14268.632 · 1 epoch ≈ 3h 35m 47s (live, last 2000 blocks)
+2026-11-27T17:27:27.531Z sample 29 sent=30 received=20 sockets=5 | Tip epoch 14268.658 · 1 epoch ≈ 3h 34m 16s (live, last 2000 blocks)
+2026-11-27T17:32:27.568Z sample 30 sent=30 received=20 sockets=5 | Tip epoch 14268.681 · 1 epoch ≈ 3h 33m 45s (live, last 2000 blocks)
+2026-11-27T17:37:27.600Z sample 31 sent=30 received=20 sockets=5 | Tip epoch 14268.704 · 1 epoch ≈ 3h 32m 48s (live, last 2000 blocks)
+2026-11-27T17:42:27.638Z sample 32 sent=30 received=20 sockets=5 | Tip epoch 14268.736 · 1 epoch ≈ 3h 30m 29s (live, last 2000 blocks)
+2026-11-27T17:47:27.666Z sample 33 sent=30 received=20 sockets=5 | Tip epoch 14268.770 · 1 epoch ≈ 3h 28m 16s (live, last 2000 blocks)
+2026-11-27T17:52:27.707Z sample 34 sent=30 received=20 sockets=5 | Tip epoch 14268.799 · 1 epoch ≈ 3h 25m 20s (live, last 2000 blocks)
+2026-11-27T17:57:27.742Z sample 35 sent=30 received=20 sockets=5 | Tip epoch 14268.824 · 1 epoch ≈ 3h 23m 30s (live, last 2000 blocks)
+2026-11-27T18:02:27.784Z sample 36 sent=30 received=20 sockets=5 | Tip epoch 14268.849 · 1 epoch ≈ 3h 23m 6s (live, last 2000 blocks)
+
+System journal suspend events, 2026-11-26 14:00 onward (+0500):
+  2026-11-26T17:37:01+0500 suspend exit
+  2026-11-26T19:55:32+0500 entry (deep)
+  2026-11-26T20:48:56+0500 suspend exit
+  2026-11-26T21:43:01+0500 entry (deep)
+  2026-11-26T21:43:30+0500 suspend exit
+  2026-11-26T22:15:38+0500 entry (deep)
+  2026-11-27T14:30:05+0500 suspend exit
+  2026-11-27T16:33:39+0500 entry (deep)
+  2026-11-27T21:58:40+0500 suspend exit
+And 2026-11-20 08:00-16:00:
+  2026-11-20T08:04:43+0500 suspend exit
+  2026-11-20T09:09:07+0500 entry (deep)
+  2026-11-20T09:09:30+0500 suspend exit
+  2026-11-20T09:38:50+0500 entry (deep)
+  2026-11-20T14:46:40+0500 suspend exit
+  2026-11-20T15:24:46+0500 entry (deep)

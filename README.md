@@ -342,13 +342,11 @@ connected through the CCC connector, one per role, each in its own browser:
 the owner's wallet creates, renews and reclaims; the recipient's wallet
 tracks a policy and claims it after the deadline. Both wallets are test
 wallets that CCC drives the way it drives MetaMask, so both roles were
-Omnilock addresses. One problem showed up: pages left open for hours stopped
-reflecting the chain, and the claim only went through after reopening them
-(details and transactions in [`docs/testnet-evidence.md`](docs/testnet-evidence.md));
-until that's fixed, reload before claiming.
+Omnilock addresses (transactions in
+[`docs/testnet-evidence.md`](docs/testnet-evidence.md)).
 
 **Not yet verified:** a real wallet (JoyID, MetaMask) behind the connector
-rather than the test wallet, why long-open pages stop updating, a rebuild by a third party
+rather than the test wallet, a rebuild by a third party
 (the only rebuilds so far are this project's own CI and development
 machine), and an external audit.
 
@@ -366,7 +364,7 @@ machine), and an external audit.
 | Done | Re-run the plain, UDT, and non-secp256k1-lock lifecycles on testnet against the new deployment ([evidence](docs/testnet-evidence.md)) |
 | Done | Fix the typed-cell refund rule's cross-lock-group gap (issue #1): anchor each group's refund to a position unique to that group instead of scanning outputs transaction-wide; redeployed and re-verified on testnet |
 | Done | Both roles use wallets connected through CCC; demo click-through on testnet with two wallets ([evidence](docs/testnet-evidence.md)) |
-| Next | Fix long-open pages that stop reflecting the chain; try the demo with a real wallet (JoyID, MetaMask) |
+| Next | Try the demo with a real wallet (JoyID, MetaMask) |
 | Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell); build reproduction by a third party; external audit |
 | Future | Multi-recipient/threshold recovery |
 

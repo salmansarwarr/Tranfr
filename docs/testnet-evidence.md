@@ -95,16 +95,19 @@ authorize through Omnilock, not `secp256k1_blake160`.
 | Recipient: claim A after the deadline | [`0xdf945f55…2a54e5d3`](https://pudge.explorer.nervos.org/transaction/0xdf945f5540232f19c04c37e01000f8a68c3afb1e8e2d25d962b551d32a54e5d3) | 200 CKB to the recipient's wallet, re-checked from the chain |
 | Owner: reclaim B after the deadline | [`0x3205cbbd…11939b83`](https://pudge.explorer.nervos.org/transaction/0x3205cbbdc5a8f331c74967470b46f4918eeaf159d5bfe799c937269111939b83) | owner can still reclaim after the deadline |
 
-**What went wrong during this run, and what it doesn't show.** The `finish`
-phase first ran in pages opened before the deadline and left open; neither
-page ever showed the deadline as passed, and the run hung until it was
-stopped about 19 hours later, with A and B still unspent. Re-run in freshly
-opened pages, `finish` completed in 1.6 minutes (the last two rows). The same
-symptom — an open page that stops reflecting the chain after hours — was seen
-once before (2026-11-20). Offline, an open dashboard does pick up a deadline
-passing on its next refresh, so the cause looks specific to a long-lived
-connection to the public testnet RPC; it is being investigated and is **not
-fixed**. Until it is, a recipient should reload the page before claiming.
+**What went wrong during this run.** The `finish` phase first waited inside
+pages opened before the deadline; it hung, and was stopped about 19 hours
+later with A and B still unspent. Re-run in freshly opened pages, it
+completed in 1.6 minutes (the last two rows). The cause was the test machine,
+not the app (`docs/evidence/demo-long-open-page-diagnostic.txt`): the machine
+was suspended through the deadline, and when its network dropped, the Vite
+dev server's live-reload client reloaded the pages, which put them back on
+the create screen, so the dashboard badge the test waited for could never
+appear. The deployed site is a static build with no live-reload client, and
+the diagnostic shows a running page reconnecting and updating by itself after
+5.5 hours of sleep with no network. The same machine-sleep pattern explains
+the 2026-11-20 incident. `demo/e2e/lifecycle.spec.ts` now waits for the
+deadline from Node and opens the pages afterwards.
 
 ---
 

@@ -16,8 +16,8 @@ import { installTestWallet } from "./test-wallet";
  * `start`: the owner's wallet creates cells A, B and C naming the recipient
  * wallet's address, with a 1-epoch deadline, renews A and reclaims C; the
  * recipient's wallet tracks A and sees its claim button disabled. `finish`
- * waits until A and B are claimable, then the recipient claims A and the
- * owner reclaims B.
+ * polls the chain until A and B are claimable, then opens both wallets: the
+ * recipient claims A and the owner reclaims B.
  *
  * The wallets are EIP-6963 test wallets (test-wallet.ts): CCC drives them
  * exactly as it drives MetaMask, so each role's address is an Omnilock
@@ -84,6 +84,33 @@ async function latestTxTo(address: string): Promise<string> {
     return tx.txHash;
   }
   throw new Error(`No transactions found for ${address}`);
+}
+
+/**
+ * Waits, from Node, until the chain's tip reaches a Tranfr cell's deadline.
+ * Waiting in Node rather than in an open page matters: a page left open for
+ * hours can be reset under the test (on a machine that sleeps, the dev
+ * server's live-reload client reloads it when the network drops — see
+ * docs/evidence/demo-long-open-page-diagnostic.txt), so the pages are only
+ * opened once there's nothing left to wait for.
+ */
+async function waitUntilClaimable(txHash: string) {
+  const client = new ccc.ClientPublicTestnet();
+  const cell = await client.getCellLive({ txHash, index: 0 }, false);
+  if (!cell) throw new Error(`${txHash}:0 is not live`);
+  let since = 0n;
+  ccc
+    .bytesFrom(cell.cellOutput.lock.args)
+    .slice(40, 48)
+    .reverse()
+    .forEach((byte) => (since = (since << 8n) | BigInt(byte)));
+  const deadline = ccc.Epoch.fromNum(since & 0x00ff_ffff_ffff_ffffn);
+  for (;;) {
+    const tip = (await client.getTipHeader()).epoch;
+    if (!tip.lt(deadline)) return;
+    console.log(`${new Date().toISOString()} waiting for ${short(txHash)}: tip ${tip.integer}+${tip.numerator}/${tip.denominator}, deadline ${deadline.integer}+${deadline.numerator}/${deadline.denominator}`);
+    await new Promise((resolve) => setTimeout(resolve, 60_000));
+  }
 }
 
 function trackedRow(page: Page, txHash: string): Locator {
@@ -241,6 +268,8 @@ test("finish: the recipient's wallet claims A, the owner's wallet reclaims B, af
   test.setTimeout(9 * 60 * 60_000);
   const log = loadLog();
   const keys = loadKeys();
+  await waitUntilClaimable(log.cells.A);
+  await waitUntilClaimable(log.cells.B);
   const owner = await openWallet(browser, "owner", keys.owner, STORAGE("owner"));
   const recipient = await openWallet(browser, "recipient", keys.recipient, STORAGE("recipient"));
   expect(owner.address).toBe(log.addresses.owner);
@@ -248,9 +277,9 @@ test("finish: the recipient's wallet claims A, the owner's wallet reclaims B, af
 
   // A was renewed after the recipient tracked it, so they track its new out point.
   await trackPolicy(recipient.page, log.cells.A);
-  // The app refreshes status every 30 s; wait for its own "DEADLINE PASSED" badge.
+  // The chain is already past the deadline, so the app's own badge must say so promptly.
   await expect(recipient.page.locator(".active-badge.deadline-badge")).toHaveText("DEADLINE PASSED", {
-    timeout: 8 * 60 * 60_000,
+    timeout: 120_000,
   });
   await shot(recipient.page, "05-recipient-claimable");
 
