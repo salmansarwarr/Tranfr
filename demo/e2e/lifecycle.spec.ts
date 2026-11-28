@@ -22,6 +22,17 @@ import { testWalletAddresses } from "./fixtures";
  * chain that create() left a plain change cell at the owner address and that
  * the renewal and reclaim spend owner-address inputs.
  *
+ *   E2E_DIR=<dir> FUNDER_KEYS=<keys.json> PHASE=recipient-claim-start  npx playwright test e2e/lifecycle.spec.ts
+ *   E2E_DIR=<dir> FUNDER_KEYS=<keys.json> PHASE=recipient-claim-finish npx playwright test e2e/lifecycle.spec.ts
+ *
+ * `recipient-claim-*`: the new create flow and the recipient-funding check
+ * end to end. Fresh wallets; the owner is funded only on its PW-lock address
+ * and creates a 1-epoch policy naming the recipient wallet's recommended
+ * (Omnilock) address; the recipient is funded only on its PW-lock address.
+ * After the deadline the recipient's dashboard must show the empty-recipient
+ * notice with Attempt claim disabled; funding the named address clears it,
+ * and the claim is checked on chain.
+ *
  * `start`: the owner's wallet creates cells A, B and C naming the recipient
  * wallet's address, with a 1-epoch deadline, renews A and reclaims C; the
  * recipient's wallet tracks A and sees its claim button disabled. `finish`
@@ -394,4 +405,139 @@ test("owner-funding: a wallet funded only on another address creates, renews and
   expect(reclaim.inputs.some((input) => input.previousOutput.txHash === renewHash)).toBe(true);
   await shot(owner.page, "of-03-reclaimed");
   await owner.context.close();
+});
+
+/** Locks of every input of a committed transaction. */
+async function inputLocks(client: ccc.Client, tx: ccc.Transaction): Promise<ccc.Script[]> {
+  return Promise.all(tx.inputs.map(async (input) => (await client.getCell(input.previousOutput))!.cellOutput.lock));
+}
+
+test("recipient-claim-start: owner funded on another address creates; recipient funded on another address", async ({ browser }) => {
+  test.skip(PHASE !== "recipient-claim-start", "run with PHASE=recipient-claim-start");
+  test.setTimeout(60 * 60_000);
+  fs.mkdirSync(DIR, { recursive: true });
+  if (fs.existsSync(LOG())) throw new Error(`${LOG()} exists; use a fresh E2E_DIR`);
+  const keys: Record<Role, Uint8Array> = {
+    owner: secp256k1.utils.randomSecretKey(),
+    recipient: secp256k1.utils.randomSecretKey(),
+  };
+  fs.writeFileSync(KEYS(), JSON.stringify({ owner: ccc.hexFrom(keys.owner), recipient: ccc.hexFrom(keys.recipient) }), {
+    mode: 0o600,
+  });
+  const log = loadLog();
+  const client = new ccc.ClientPublicTestnet();
+  const [ownerOmni, , ownerPw] = await testWalletAddresses(keys.owner);
+  const [recipientOmni, , recipientPw] = await testWalletAddresses(keys.recipient);
+  const addr = (script: ccc.Script) => ccc.Address.fromScript(script, client).toString();
+
+  const owner = await openWallet(browser, "owner", keys.owner);
+  const recipient = await openWallet(browser, "recipient", keys.recipient);
+  expect(owner.address).toBe(addr(ownerOmni));
+  expect(recipient.address).toBe(addr(recipientOmni));
+  log.addresses = {
+    owner: owner.address,
+    ownerPwLock: addr(ownerPw),
+    recipient: recipient.address,
+    recipientPwLock: addr(recipientPw),
+  };
+
+  // 1. Owner funded only on its PW-lock address.
+  record(log, "fund the owner wallet's PW-lock address only (setup)", await fundAddress(addr(ownerPw), 500));
+  await owner.page.reload();
+  await connect(owner.page);
+  await expect(owner.page.locator(".wallet-balance")).toContainText("500 CKB", { timeout: 120_000 });
+  await expect(owner.page.locator(".owner-address-hint")).toContainText("at least 63 CKB", { timeout: 60_000 });
+  await shot(owner.page, "rc-01-owner-address-empty");
+
+  // 2. Create a 1-epoch policy naming the recipient wallet's Omnilock address.
+  await owner.page.getByLabel("Enter recipient address").fill(recipient.address);
+  await owner.page.getByLabel("Amount to protect (CKB)").fill("200");
+  await owner.page.getByRole("button", { name: "Use 1", exact: true }).click();
+  await owner.page.getByRole("button", { name: "Deploy policy → ACTIVE", exact: true }).click();
+  const createHash = await awaitActivity(owner.page, "Tranfr cell created.");
+  log.cells.A = createHash;
+  record(log, "create (owner's wallet; every input from its PW-lock address)", createHash);
+  const create = (await client.getTransaction(createHash))!.transaction;
+  expect((await inputLocks(client, create)).every((lock) => lock.eq(ownerPw))).toBe(true);
+  const change = create.outputs.findIndex((o, i) => o.lock.eq(ownerOmni) && !o.type && create.outputsData[i] === "0x");
+  expect(change, "create leaves a plain cell at the owner address").toBeGreaterThanOrEqual(0);
+  record(
+    log,
+    "chain check: create's change cell is at the owner address",
+    undefined,
+    `${ccc.fixedPointToString(create.outputs[change].capacity)} CKB at output ${change}`,
+  );
+  await shot(owner.page, "rc-02-created");
+  await persist(owner.context, "owner");
+
+  // 3. Recipient funded only on an address the policy does NOT name.
+  record(log, "fund the recipient wallet's PW-lock address only (setup)", await fundAddress(addr(recipientPw), 100));
+  expect(await client.getBalanceSingle(recipientOmni), "the named recipient address starts empty").toBe(0n);
+  await recipient.page.reload();
+  await connect(recipient.page);
+  await expect(recipient.page.locator(".wallet-balance")).toContainText("100 CKB", { timeout: 120_000 });
+  await trackPolicy(recipient.page, createHash);
+  await expect(recipient.page.getByRole("heading", { name: "Recovery recipient controls" })).toBeVisible();
+  await expect(recipient.page.locator(".recipient-funding")).toContainText(recipient.address, { timeout: 60_000 });
+  await expect(recipient.page.getByRole("button", { name: "Attempt claim", exact: true })).toBeDisabled();
+  record(log, "recipient tracks the policy before the deadline: empty-recipient notice shown, claim disabled");
+  await shot(recipient.page, "rc-03-recipient-before-deadline");
+  await persist(recipient.context, "recipient");
+  await owner.context.close();
+  await recipient.context.close();
+});
+
+test("recipient-claim-finish: after the deadline the notice gates the claim until the named address is funded", async ({ browser }) => {
+  test.skip(PHASE !== "recipient-claim-finish", "run with PHASE=recipient-claim-finish");
+  test.setTimeout(9 * 60 * 60_000);
+  const log = loadLog();
+  const keys = loadKeys();
+  const client = new ccc.ClientPublicTestnet();
+  const [recipientOmni] = await testWalletAddresses(keys.recipient);
+  await waitUntilClaimable(log.cells.A);
+
+  // 4. Past the deadline, the named address still empty: notice shown, claim disabled.
+  const recipient = await openWallet(browser, "recipient", keys.recipient, STORAGE("recipient"));
+  expect(recipient.address).toBe(log.addresses.recipient);
+  await openPolicy(recipient.page, log.cells.A);
+  await expect(recipient.page.locator(".active-badge.deadline-badge")).toHaveText("DEADLINE PASSED", { timeout: 120_000 });
+  const notice = recipient.page.locator(".recipient-funding");
+  await expect(notice).toContainText("Fund the recipient address before claiming.", { timeout: 60_000 });
+  await expect(notice).toContainText("Send at least 63 CKB");
+  const claim = recipient.page.getByRole("button", { name: "Attempt claim", exact: true });
+  await expect(claim).toBeDisabled();
+  record(log, "after the deadline, named address empty: notice shown, Attempt claim disabled");
+  await shot(recipient.page, "rc-04-deadline-passed-unfunded");
+
+  // 5. Fund the named address itself: notice clears, claim enables.
+  record(log, "fund the recipient address the policy names (setup)", await fundAddress(recipient.address, 100));
+  await recipient.page.reload();
+  await connect(recipient.page);
+  await openPolicy(recipient.page, log.cells.A);
+  await expect(recipient.page.locator(".recipient-ready")).toContainText("holds 100 CKB", { timeout: 120_000 });
+  await expect(notice).toHaveCount(0);
+  await expect(claim).toBeEnabled();
+  record(log, "named address funded: notice cleared, Attempt claim enabled");
+  await shot(recipient.page, "rc-05-funded-ready");
+
+  // 6. Claim, then check it on chain.
+  await claim.click();
+  await expect(recipient.page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
+  const claimHash = await latestTxTo(recipient.address);
+  record(log, "recipient claims after the deadline (recipient's wallet)", claimHash);
+  const result = await client.getTransaction(claimHash);
+  expect(result?.status).toBe("committed");
+  const tx = result!.transaction;
+  expect(tx.inputs.some((i) => i.previousOutput.txHash === log.cells.A && i.previousOutput.index === 0n)).toBe(true);
+  expect((await inputLocks(client, tx)).some((lock) => lock.eq(recipientOmni)), "authorized by the named address").toBe(true);
+  expect(tx.outputs[0].lock.eq(recipientOmni)).toBe(true);
+  expect(tx.outputs[0].capacity).toBe(ccc.fixedPointFrom(200));
+  record(
+    log,
+    "chain check: claim committed, authorized by the named address, pays the recipient",
+    undefined,
+    `${ccc.fixedPointToString(tx.outputs[0].capacity)} CKB to ${recipient.address}`,
+  );
+  await shot(recipient.page, "rc-06-claimed");
+  await recipient.context.close();
 });
