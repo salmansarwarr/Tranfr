@@ -69,6 +69,10 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   const [newRecipient, setNewRecipient] = useState("");
   const [reclaimTo, setReclaimTo] = useState("");
   const [claimTo, setClaimTo] = useState("");
+  // Plain CKB at the exact recipient address, when this wallet holds that
+  // role. Controlling the address isn't enough to claim: the lock needs an
+  // input from that address itself, so it must hold a spendable cell.
+  const [recipientFunds, setRecipientFunds] = useState<{ prefix: string; balance: bigint }>();
 
   useEffect(() => {
     let cancelled = false;
@@ -88,6 +92,21 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
       cancelled = true;
     };
   }, [cell.txHash, cell.index, refreshToken]);
+
+  useEffect(() => {
+    const address = status && addressForRole(account, status.recipientLockHashPrefix);
+    if (!address) return;
+    let cancelled = false;
+    // getBalanceSingle counts plain cells only (no type script, empty data):
+    // exactly the cells the SDK can use to authorize a claim.
+    client
+      .getBalanceSingle(address.script)
+      .then((balance) => !cancelled && setRecipientFunds({ prefix: address.lockHashPrefix, balance }))
+      .catch(() => !cancelled && setRecipientFunds(undefined));
+    return () => {
+      cancelled = true;
+    };
+  }, [status, account, refreshToken, busy]);
 
   // Open the dashboard in the role the wallet can act in — any of its
   // addresses counts, not just the recommended one.
@@ -176,6 +195,13 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   const recipientAddress = addressForRole(account, status.recipientLockHashPrefix);
   const isOwner = ownerAddress !== undefined;
   const isRecipient = recipientAddress !== undefined;
+  const recipientBalance =
+    recipientAddress && recipientFunds?.prefix === recipientAddress.lockHashPrefix ? recipientFunds.balance : undefined;
+  const recipientUnfunded = recipientBalance === 0n;
+  // Any plain cell there will do; the smallest one that lock can hold is the least to send.
+  const recipientMinCellCkb = recipientAddress
+    ? ccc.CellOutput.from({ capacity: 0, lock: recipientAddress.script }).occupiedSize
+    : 0;
   const claimable = status.isClaimable;
   const deadlineMs = clock ? estimateEpochTimeMs(clock, epochToNumber(deadlineEpoch)) : undefined;
   const remainingMs = deadlineMs === undefined ? undefined : deadlineMs - now;
@@ -454,10 +480,27 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         ? "Open. You may claim now — but the owner can still reclaim first. Whoever's transaction lands first wins."
                         : "The recovery window is not open yet. You may claim after the deadline if the owner has not reclaimed."}
                   </p>
+                  {recipientAddress && recipientUnfunded && (
+                    <div className="notice recipient-funding">
+                      <p>
+                        <strong>Fund the recipient address before claiming.</strong> Your wallet controls the address
+                        this policy names as recipient, but that exact address holds no spendable CKB. A claim is
+                        authorized by an input from that address, so CKB on your wallet&rsquo;s other addresses
+                        can&rsquo;t stand in for it. Send at least {recipientMinCellCkb} CKB (the smallest cell that
+                        address can hold) to:
+                      </p>
+                      <p className="mono wrap selectable">{recipientAddress.address}</p>
+                    </div>
+                  )}
+                  {recipientAddress && recipientBalance !== undefined && !recipientUnfunded && (
+                    <p className="hint recipient-ready">
+                      Ready to authorize: the recipient address holds {formatCkb(recipientBalance)} CKB.
+                    </p>
+                  )}
                   <button
                     type="button"
                     className="role-controls-button role-primary claim-action"
-                    disabled={!isRecipient || !claimable || !!busy || isTyped}
+                    disabled={!isRecipient || !claimable || !!busy || isTyped || recipientUnfunded}
                     onClick={() =>
                       run(
                         "Claim",

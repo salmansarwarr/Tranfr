@@ -1,7 +1,10 @@
 npm run test:sdk — full output
 ==============================
-Date: 2026-11-21
-Source: commit f406caa (SDK unchanged since 862e200 apart from the cell dep in sdk/src/config.ts)
+Date: 2026-11-28
+Source: commit 597646c (Size the owner-address change cell by its lock (63 CKB for Omnilock, not 61) and…).
+The SDK, its tests and the root package files in the working tree are identical to 597646c
+(git diff HEAD -- sdk package.json package-lock.json tsconfig.json is empty).
+Node v18.17.1, tsx tsx v4.23.15
 
 
 > tranfr@1.0.0 test:sdk
@@ -12,284 +15,289 @@ TAP version 13
 # Subtest: isRecoveryEligible returns false before the deadline and true at/after it
 ok 1 - isRecoveryEligible returns false before the deadline and true at/after it
   ---
-  duration_ms: 4.198354
+  duration_ms: 6.718005
   ...
 # Subtest: getTranfrStatus decodes args and reports claimability/epochsRemaining correctly
 ok 2 - getTranfrStatus decodes args and reports claimability/epochsRemaining correctly
   ---
-  duration_ms: 3.204729
+  duration_ms: 6.699014
   ...
 # Subtest: getTranfrStatus throws when the cell is not live (missing or already spent)
 ok 3 - getTranfrStatus throws when the cell is not live (missing or already spent)
   ---
-  duration_ms: 1.028884
+  duration_ms: 1.632791
   ...
 # Subtest: getTranfrStatus rejects a live cell whose lock isn't the configured Tranfr deployment
 ok 4 - getTranfrStatus rejects a live cell whose lock isn't the configured Tranfr deployment
   ---
-  duration_ms: 1.367135
+  duration_ms: 1.863227
   ...
 # Subtest: getTranfrStatus rejects a live cell with the right codeHash but wrong hashType
 ok 5 - getTranfrStatus rejects a live cell with the right codeHash but wrong hashType
   ---
-  duration_ms: 0.867702
+  duration_ms: 1.462004
   ...
 # Subtest: createTranfr builds an output encoding currentEpoch + durationEpochs as the deadline
 ok 6 - createTranfr builds an output encoding currentEpoch + durationEpochs as the deadline
   ---
-  duration_ms: 60.793259
+  duration_ms: 93.376051
   ...
 # Subtest: createTranfr rejects a capacity below the Tranfr cell's minimum
 ok 7 - createTranfr rejects a capacity below the Tranfr cell's minimum
   ---
-  duration_ms: 8.557637
+  duration_ms: 7.659937
   ...
 # Subtest: createTranfr rejects a zero, negative, or too-large durationEpochs
 ok 8 - createTranfr rejects a zero, negative, or too-large durationEpochs
   ---
-  duration_ms: 6.674045
+  duration_ms: 6.185736
   ...
 # Subtest: createTranfr accepts a non-secp256k1 lock for either role (authorization is delegated)
 ok 9 - createTranfr accepts a non-secp256k1 lock for either role (authorization is delegated)
   ---
-  duration_ms: 4.404319
+  duration_ms: 4.540322
   ...
 # Subtest: createTranfr warns when a role is given a known-unsafe lock (always-success)
 ok 10 - createTranfr warns when a role is given a known-unsafe lock (always-success)
   ---
-  duration_ms: 3.750346
+  duration_ms: 6.832994
   ...
 # Subtest: renewTranfr recreates the cell with a new deadline, unchanged capacity, and an owner-authorizing input
 ok 11 - renewTranfr recreates the cell with a new deadline, unchanged capacity, and an owner-authorizing input
   ---
-  duration_ms: 45.157515
+  duration_ms: 34.300462
   ...
 # Subtest: renewTranfr can change the recipient
 ok 12 - renewTranfr can change the recipient
   ---
-  duration_ms: 17.656844
+  duration_ms: 18.47076
   ...
 # Subtest: renewTranfr with a two-address signer adds an input locked to the owner, not the first address's cell
 ok 13 - renewTranfr with a two-address signer adds an input locked to the owner, not the first address's cell
   ---
-  duration_ms: 23.566674
+  duration_ms: 18.259014
   ...
 # Subtest: buildRecoveryClaim with a two-address signer adds an input locked to the recipient, not the first address's cell
 ok 14 - buildRecoveryClaim with a two-address signer adds an input locked to the recipient, not the first address's cell
   ---
-  duration_ms: 26.16765
+  duration_ms: 20.261879
   ...
 # Subtest: renewTranfr rejects an owner signer whose addresses don't include the policy's owner lock
 ok 15 - renewTranfr rejects an owner signer whose addresses don't include the policy's owner lock
   ---
-  duration_ms: 6.789624
+  duration_ms: 8.865549
   ...
 # Subtest: buildOwnerReclaim produces a tx authorized by an owner-locked input
 ok 16 - buildOwnerReclaim produces a tx authorized by an owner-locked input
   ---
-  duration_ms: 15.845393
+  duration_ms: 10.416951
   ...
 # Subtest: buildOwnerReclaim still works after the recovery deadline has passed
 ok 17 - buildOwnerReclaim still works after the recovery deadline has passed
   ---
-  duration_ms: 13.909029
+  duration_ms: 14.158819
   ...
 # Subtest: buildRecoveryClaim throws client-side when the deadline has not passed
 ok 18 - buildRecoveryClaim throws client-side when the deadline has not passed
   ---
-  duration_ms: 2.568293
+  duration_ms: 2.695598
   ...
 # Subtest: buildRecoveryClaim signs a RECIPIENT-authorized tx with since set to the deadline
 ok 19 - buildRecoveryClaim signs a RECIPIENT-authorized tx with since set to the deadline
   ---
-  duration_ms: 11.30722
+  duration_ms: 9.879559
   ...
 # Subtest: renewTranfr accepts a new recipient lock that isn't secp256k1 (authorization is delegated)
 ok 20 - renewTranfr accepts a new recipient lock that isn't secp256k1 (authorization is delegated)
   ---
-  duration_ms: 9.902844
+  duration_ms: 7.107918
   ...
 # Subtest: renew and reclaim keep a typed cell's type script and data (owner-mode, single output)
 ok 21 - renew and reclaim keep a typed cell's type script and data (owner-mode, single output)
   ---
-  duration_ms: 22.955925
+  duration_ms: 15.288949
   ...
 # Subtest: buildRecoveryClaim on a typed cell refunds the capacity to the owner and gives the recipient the tokens
 ok 22 - buildRecoveryClaim on a typed cell refunds the capacity to the owner and gives the recipient the tokens
   ---
-  duration_ms: 26.097313
+  duration_ms: 14.240809
+  ...
+# Subtest: buildRecoveryClaim on a typed cell refuses a signed transaction whose refund anchor moved
+ok 23 - buildRecoveryClaim on a typed cell refuses a signed transaction whose refund anchor moved
+  ---
+  duration_ms: 56.34736
   ...
 # Subtest: buildRecoveryClaim on a typed cell requires the owner lock
-ok 23 - buildRecoveryClaim on a typed cell requires the owner lock
+ok 24 - buildRecoveryClaim on a typed cell requires the owner lock
   ---
-  duration_ms: 11.7813
+  duration_ms: 9.990286
   ...
 # Subtest: buildRecoveryClaim rejects an owner lock that doesn't match the cell's owner_lock_hash_prefix
-ok 24 - buildRecoveryClaim rejects an owner lock that doesn't match the cell's owner_lock_hash_prefix
+ok 25 - buildRecoveryClaim rejects an owner lock that doesn't match the cell's owner_lock_hash_prefix
   ---
-  duration_ms: 5.640735
+  duration_ms: 10.076494
   ...
 # Subtest: spending a typed cell without its cell deps is refused before signing
-ok 25 - spending a typed cell without its cell deps is refused before signing
+ok 26 - spending a typed cell without its cell deps is refused before signing
   ---
-  duration_ms: 7.335055
+  duration_ms: 14.954769
   ...
 # Subtest: renewTranfr by default keeps a longer period instead of shortening it to 90 days
-ok 26 - renewTranfr by default keeps a longer period instead of shortening it to 90 days
+ok 27 - renewTranfr by default keeps a longer period instead of shortening it to 90 days
   ---
-  duration_ms: 9.388241
+  duration_ms: 9.391958
   ...
 # Subtest: renewTranfr by default never renews for less than the 90-day default
-ok 27 - renewTranfr by default never renews for less than the 90-day default
+ok 28 - renewTranfr by default never renews for less than the 90-day default
   ---
-  duration_ms: 8.068828
+  duration_ms: 12.22508
   ...
 # Subtest: renewTranfr refuses an explicit duration that would move the deadline earlier, unless allowed
-ok 28 - renewTranfr refuses an explicit duration that would move the deadline earlier, unless allowed
+ok 29 - renewTranfr refuses an explicit duration that would move the deadline earlier, unless allowed
   ---
-  duration_ms: 11.505916
+  duration_ms: 13.787327
   ...
 # Subtest: renewTranfr rejects a zero, negative, or too-large explicit newDurationEpochs
-ok 29 - renewTranfr rejects a zero, negative, or too-large explicit newDurationEpochs
+ok 30 - renewTranfr rejects a zero, negative, or too-large explicit newDurationEpochs
   ---
-  duration_ms: 9.090419
+  duration_ms: 9.058363
   ...
 # Subtest: renewTranfr without a duration fails clearly if the cell's creation block can't be found
-ok 30 - renewTranfr without a duration fails clearly if the cell's creation block can't be found
+ok 31 - renewTranfr without a duration fails clearly if the cell's creation block can't be found
   ---
-  duration_ms: 13.617919
+  duration_ms: 12.9344
   ...
 # Subtest: Golden vectors: args encoding and decoding match byte-for-byte
-ok 31 - Golden vectors: args encoding and decoding match byte-for-byte
+ok 32 - Golden vectors: args encoding and decoding match byte-for-byte
   ---
-  duration_ms: 3.402644
+  duration_ms: 2.131229
   ...
 # Subtest: Roundtrip: encodeArgs -> decodeArgs -> encodeArgs
-ok 32 - Roundtrip: encodeArgs -> decodeArgs -> encodeArgs
+ok 33 - Roundtrip: encodeArgs -> decodeArgs -> encodeArgs
   ---
-  duration_ms: 2.240541
+  duration_ms: 1.244933
   ...
 # Subtest: lockHashPrefix returns the first 20 bytes of a script's hash
-ok 33 - lockHashPrefix returns the first 20 bytes of a script's hash
+ok 34 - lockHashPrefix returns the first 20 bytes of a script's hash
   ---
-  duration_ms: 7.00462
+  duration_ms: 4.319778
   ...
 # Subtest: Defensive: encodeArgs rejects invalid inputs
-ok 34 - Defensive: encodeArgs rejects invalid inputs
+ok 35 - Defensive: encodeArgs rejects invalid inputs
   ---
-  duration_ms: 1.648647
+  duration_ms: 1.072211
   ...
 # Subtest: Defensive: decodeArgs rejects invalid lengths
-ok 35 - Defensive: decodeArgs rejects invalid lengths
+ok 36 - Defensive: decodeArgs rejects invalid lengths
   ---
-  duration_ms: 0.51086
+  duration_ms: 0.379724
   ...
 # Subtest: TranfrClient initializes with default testnet config
-ok 36 - TranfrClient initializes with default testnet config
+ok 37 - TranfrClient initializes with default testnet config
   ---
-  duration_ms: 3.586383
+  duration_ms: 3.809837
   ...
 # Subtest: TranfrClient getScript generates correct Script instance
-ok 37 - TranfrClient getScript generates correct Script instance
+ok 38 - TranfrClient getScript generates correct Script instance
   ---
-  duration_ms: 0.473364
+  duration_ms: 0.472682
   ...
 # Subtest: TranfrClient getCellDep returns valid CellDep instance
-ok 38 - TranfrClient getCellDep returns valid CellDep instance
+ok 39 - TranfrClient getCellDep returns valid CellDep instance
   ---
-  duration_ms: 0.935241
+  duration_ms: 0.76268
   ...
 # Subtest: TranfrClient accepts custom config and client
-ok 39 - TranfrClient accepts custom config and client
+ok 40 - TranfrClient accepts custom config and client
   ---
-  duration_ms: 0.463144
+  duration_ms: 0.41952
   ...
 # Subtest: Constants are exported correctly
-ok 40 - Constants are exported correctly
+ok 41 - Constants are exported correctly
   ---
-  duration_ms: 0.167787
+  duration_ms: 0.200822
   ...
 # Subtest: Re-exported since-cmp helpers work as expected
-ok 41 - Re-exported since-cmp helpers work as expected
+ok 42 - Re-exported since-cmp helpers work as expected
   ---
-  duration_ms: 0.398259
+  duration_ms: 0.431413
   ...
 # Subtest: epoch cmp: earlier epoch number always wins regardless of fraction
-ok 42 - epoch cmp: earlier epoch number always wins regardless of fraction
+ok 43 - epoch cmp: earlier epoch number always wins regardless of fraction
   ---
-  duration_ms: 1.961553
+  duration_ms: 2.378863
   ...
 # Subtest: epoch cmp: same epoch, different denominators, equal ratio
-ok 43 - epoch cmp: same epoch, different denominators, equal ratio
+ok 44 - epoch cmp: same epoch, different denominators, equal ratio
   ---
-  duration_ms: 0.313364
+  duration_ms: 0.196744
   ...
 # Subtest: epoch cmp: same epoch, different denominators, unequal ratio
-ok 44 - epoch cmp: same epoch, different denominators, unequal ratio
+ok 45 - epoch cmp: same epoch, different denominators, unequal ratio
   ---
-  duration_ms: 0.232634
+  duration_ms: 0.170513
   ...
 # Subtest: epoch cmp: raw port does not normalize zero-over-zero by itself (verified quirk)
-ok 45 - epoch cmp: raw port does not normalize zero-over-zero by itself (verified quirk)
+ok 46 - epoch cmp: raw port does not normalize zero-over-zero by itself (verified quirk)
   ---
-  duration_ms: 0.334294
+  duration_ms: 0.342144
   ...
 # Subtest: sinceValueSatisfied requires matching flags
-ok 46 - sinceValueSatisfied requires matching flags
+ok 47 - sinceValueSatisfied requires matching flags
   ---
-  duration_ms: 0.271863
+  duration_ms: 0.272005
   ...
 # Subtest: sinceValueSatisfied epoch-fraction boundary is inclusive
-ok 47 - sinceValueSatisfied epoch-fraction boundary is inclusive
+ok 48 - sinceValueSatisfied epoch-fraction boundary is inclusive
   ---
-  duration_ms: 0.259388
+  duration_ms: 0.192199
   ...
 # Subtest: sinceValueSatisfied non-fraction metric uses plain integer compare
-ok 48 - sinceValueSatisfied non-fraction metric uses plain integer compare
+ok 49 - sinceValueSatisfied non-fraction metric uses plain integer compare
   ---
-  duration_ms: 0.242281
+  duration_ms: 0.293348
   ...
 # Subtest: recipientPathEligible rejects relative flag even if numerically far enough
-ok 49 - recipientPathEligible rejects relative flag even if numerically far enough
+ok 50 - recipientPathEligible rejects relative flag even if numerically far enough
   ---
-  duration_ms: 0.353107
+  duration_ms: 0.360497
   ...
 # Subtest: recipientPathEligible rejects wrong metric on either side
-ok 50 - recipientPathEligible rejects wrong metric on either side
+ok 51 - recipientPathEligible rejects wrong metric on either side
   ---
-  duration_ms: 0.226833
+  duration_ms: 0.254159
   ...
 # Subtest: recipientPathEligible rejects degenerate zero-length early claim
-ok 51 - recipientPathEligible rejects degenerate zero-length early claim
+ok 52 - recipientPathEligible rejects degenerate zero-length early claim
   ---
-  duration_ms: 0.33867
+  duration_ms: 0.299584
   ...
 # Subtest: recipientPathEligible accepts valid absolute epoch-fraction past deadline
-ok 52 - recipientPathEligible accepts valid absolute epoch-fraction past deadline
+ok 53 - recipientPathEligible accepts valid absolute epoch-fraction past deadline
   ---
-  duration_ms: 0.272039
+  duration_ms: 0.168504
   ...
 # Subtest: packSince rejects an epoch number that doesn't fit the 24-bit field instead of wrapping it
-ok 53 - packSince rejects an epoch number that doesn't fit the 24-bit field instead of wrapping it
+ok 54 - packSince rejects an epoch number that doesn't fit the 24-bit field instead of wrapping it
   ---
-  duration_ms: 0.961171
+  duration_ms: 0.64896
   ...
 # Subtest: packSince rejects a negative epoch, index, or length
-ok 54 - packSince rejects a negative epoch, index, or length
+ok 55 - packSince rejects a negative epoch, index, or length
   ---
-  duration_ms: 0.701823
+  duration_ms: 0.454735
   ...
 # Subtest: packSince rejects an index or length that doesn't fit its 16-bit field
-ok 55 - packSince rejects an index or length that doesn't fit its 16-bit field
+ok 56 - packSince rejects an index or length that doesn't fit its 16-bit field
   ---
-  duration_ms: 0.382665
+  duration_ms: 0.222658
   ...
-1..55
-# tests 55
+1..56
+# tests 56
 # suites 0
-# pass 55
+# pass 56
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 1537.542115
+# duration_ms 1557.929752

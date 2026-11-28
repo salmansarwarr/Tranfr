@@ -150,6 +150,9 @@ test("wallet mode: an injected host signer's non-recommended address counts for 
   const chain = new MockChain(TIP_AFTER_DEADLINE);
   const ownedTx = chain.seed([{ lock: tranfrLock(second, stranger), ckb: 200 }]);
   const namedTx = chain.seed([{ lock: tranfrLock(stranger, second), ckb: 200 }]);
+  // A claim needs a spendable cell at the recipient address itself; without
+  // one the dashboard keeps "Attempt claim" disabled (see the funding test).
+  chain.seed([{ lock: second, ckb: 100 }]);
   await chain.install(page);
 
   const asJs = (script: ccc.Script) =>
@@ -254,4 +257,44 @@ test("CreateScreen: a wallet funded only on another address still leaves the own
   await expect(page.locator(".ledger-entry", { hasText: "Renew committed." })).toBeVisible({ timeout: 30_000 });
   expect(chain.submitted).toHaveLength(2);
   expect(chain.spendsFrom(chain.submitted[1], omnilock), "the renewal is authorized by the owner-address cell").toBe(true);
+});
+
+test("PolicyDashboard recipient funding: controlling the recipient address isn't enough; the dashboard asks for a cell at that exact address", async ({ page }) => {
+  const walletKey = secp256k1.utils.randomSecretKey();
+  const [omnilock, , pwLock] = await testWalletAddresses(walletKey);
+  const owner = await secp256k1Lock(OTHER_KEY);
+  const chain = new MockChain(TIP_AFTER_DEADLINE);
+  // The policy names the PW-lock address; the wallet's CKB is all on Omnilock.
+  const policyTx = chain.seed([
+    { lock: tranfrLock(owner, pwLock), ckb: 200 },
+    { lock: omnilock, ckb: 500 },
+  ]);
+  await chain.install(page);
+  await installTestWallet(page, walletKey);
+  await trackCells(page, [{ txHash: policyTx, index: 0, durationEpochs: 200 }]);
+  await page.goto("/");
+  await connectTestWallet(page);
+  await openOnlyPolicy(page);
+
+  await expect(page.getByRole("heading", { name: "Recovery recipient controls" })).toBeVisible();
+  const notice = page.locator(".recipient-funding");
+  await expect(notice).toContainText("Fund the recipient address before claiming.", { timeout: 30_000 });
+  await expect(notice).toContainText(addressOf(pwLock));
+  await expect(notice).toContainText("Send at least 61 CKB");
+  const claim = page.getByRole("button", { name: "Attempt claim", exact: true });
+  await expect(claim).toBeDisabled();
+  expect(chain.submitted).toHaveLength(0);
+
+  // Funding that exact address makes the claim available.
+  chain.seed([{ lock: pwLock, ckb: 100 }]);
+  await page.reload();
+  await openOnlyPolicy(page);
+  await expect(page.locator(".recipient-ready")).toHaveText("Ready to authorize: the recipient address holds 100 CKB.", {
+    timeout: 30_000,
+  });
+  await expect(notice).toHaveCount(0);
+  await expect(claim).toBeEnabled();
+  await claim.click();
+  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 30_000 });
+  expect(chain.spendsFrom(chain.submitted[0], pwLock), "the claim is authorized by the newly funded cell").toBe(true);
 });

@@ -101,3 +101,19 @@ Test: multi-address.spec.ts › CreateScreen: a wallet funded only on another ad
   1 failed
 
 Restored: the same test passes (see the full offline run in the commit's CI).
+
+## Recipient funding readiness (PolicyDashboard)
+
+Consumer: PolicyDashboard recipient view — plain CKB at the exact recipient address (getBalanceSingle), not the wallet total.
+Test: multi-address.spec.ts › PolicyDashboard recipient funding: controlling the recipient address isn't enough; the dashboard asks for a cell at that exact address
+
+=== MUTATION: dashboard reads the whole wallet's balance instead of the exact recipient address (PolicyDashboard.tsx) ===
+  ✘  1 e2e/multi-address.spec.ts:259:1 › PolicyDashboard recipient funding: controlling the recipient address isn't enough; the dashboard asks for a cell at that exact address (33.0s)
+    Error: expect(locator).toContainText(expected) failed
+    Expected substring: "Fund the recipient address before claiming."
+    Error: element(s) not found
+    > 278 |   await expect(notice).toContainText("Fund the recipient address before claiming.", { timeout: 30_000 });
+    test-results/multi-address-PolicyDashbo-d4a56--cell-at-that-exact-address/test-failed-1.png
+  1 failed
+
+Restored: the same test passes.

@@ -219,7 +219,11 @@ change to that address, so one exists even when the wallet's funds were on its
 other addresses (`demo/e2e/multi-address.spec.ts`). That change cell is at
 least the smallest cell the owner's lock can hold, which depends on the lock:
 61 CKB for a standard secp256k1 address, 63 CKB for the Omnilock address
-CCC's MetaMask path uses.
+CCC's MetaMask path uses. A similar check covers the recipient before claiming:
+when their wallet controls the recipient address but that exact address holds
+no spendable CKB, the dashboard says so, names the address and the least CKB
+to send there, and keeps **Attempt claim** disabled until it is funded
+(`demo/e2e/multi-address.spec.ts`).
 
 It has two screens, following the `create-tranfr-policy` design prototype: a
 **Create recovery policy** form (your wallet, recipient address, amount,
