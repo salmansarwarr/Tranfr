@@ -195,10 +195,14 @@ cd demo && npm install && npm run dev
 ```
 
 Both roles use a wallet connected through CCC on CKB testnet. The demo is
-designed to work with any CCC-compatible wallet, but so far it has been tested
-only with scripted EIP-6963 test wallets driving CCC's real MetaMask-path
-signer, not with a real MetaMask or JoyID extension (see "Not yet verified"
-below). The page never generates, asks for or stores a private key; the only
+designed to work with any CCC-compatible wallet. On testnet it has been used
+with real MetaMask extensions (13.57.0 as owner and 13.58.0 as recipient, two
+different accounts in two browser profiles) to create and renew a policy, and
+for the recipient to claim it after the deadline once the funding notice had
+cleared. An owner reclaim has not been signed in MetaMask (see "Not yet
+verified" below). Full lifecycles have run with scripted EIP-6963 test wallets
+driving CCC's real MetaMask-path signer. JoyID and the other CCC wallets have
+not been tried. The page never generates, asks for or stores a private key; the only
 thing it writes to local storage is the list of tracked policies. Older
 versions generated keys in the page. If any are left in this browser, the demo
 keeps them, since they may be the only copy of keys that still hold testnet
@@ -358,11 +362,27 @@ the owner's wallet creates, renews and reclaims; the recipient's wallet
 tracks a policy and claims it after the deadline. Both wallets are test
 wallets that CCC drives the way it drives MetaMask, so both roles were
 Omnilock addresses (transactions in
-[`docs/testnet-evidence.md`](docs/testnet-evidence.md)).
+[`docs/testnet-evidence.md`](docs/testnet-evidence.md)). A later live run
+with fresh test wallets went through the new create flow and ended in a
+recipient claim:
+- The owner wallet was funded only on another address, and create sent its
+  change to the owner address.
+- The recipient's dashboard kept **Attempt claim** disabled behind the funding
+  notice, even after the deadline, until the named recipient address was
+  funded.
+- The claim then committed.
 
-**Not yet verified:** a real wallet (JoyID, MetaMask) behind the connector
-rather than the test wallet, a rebuild by a third party
-(the only rebuilds so far are this project's own CI and development
+Real MetaMask (13.57.0 and 13.58.0, one account per role) created, renewed
+and, as the recipient, claimed a policy on testnet through the deployed demo.
+The recipient's dashboard kept the claim disabled behind the funding notice,
+before and after the deadline, until the named address was funded. The
+owner's address already held CKB, so that run did not exercise
+change-to-owner on create; the test-wallet run above did. Transactions,
+screenshots of the signing prompts, and the confusing parts of the wallet
+flow are in [`docs/testnet-evidence.md`](docs/testnet-evidence.md).
+
+**Not yet verified:** an owner reclaim signed in real MetaMask; JoyID or any
+other CCC wallet besides MetaMask; a rebuild by a third party (the only rebuilds so far are this project's own CI and development
 machine), and an external audit.
 
 ## Roadmap
@@ -379,7 +399,7 @@ machine), and an external audit.
 | Done | Re-run the plain, UDT, and non-secp256k1-lock lifecycles on testnet against the new deployment ([evidence](docs/testnet-evidence.md)) |
 | Done | Fix the typed-cell refund rule's cross-lock-group gap (issue #1): anchor each group's refund to a position unique to that group instead of scanning outputs transaction-wide; redeployed and re-verified on testnet |
 | Done | Both roles use wallets connected through CCC; demo click-through on testnet with two wallets ([evidence](docs/testnet-evidence.md)) |
-| Next | Try the demo with a real wallet (JoyID, MetaMask) |
+| Next | Show a "claimed" state after a claim (the dashboard currently shows a "No live Tranfr cell" error), then try JoyID |
 | Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell); build reproduction by a third party; external audit |
 | Future | Multi-recipient/threshold recovery |
 

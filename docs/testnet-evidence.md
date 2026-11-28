@@ -67,6 +67,94 @@ is in the v2.1 section below.
 
 ---
 
+## Real MetaMask on the deployed demo
+
+Run on 2026-11-28/29 by a person, by hand, on the deployed demo
+(`tranfr-jet.vercel.app`, built from `7f9bb58`), against the v2.2 deployment.
+Two **different MetaMask accounts in two Chrome profiles**, one per role,
+connected through the demo's CCC connector:
+
+| Role | Wallet | EVM account | CKB address the policy names (Omnilock) |
+|---|---|---|---|
+| Owner | MetaMask 13.57.0 | `0x544e3a8c5fcae915b842bbdd47f296d8c97a5c3c` | `ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgj238r4rzlet53twzzh0w50u5kmryh5hpuqqh00epl` |
+| Recipient | MetaMask 13.58.0 | `0x760479e37863ddeac2d5e79fce009f54384a14df` | `ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgjwcz8ncmcv0w74sk4u70uuqyl2suy59xlqqzlgmtc` |
+
+CCC's MetaMask signer reported three CKB addresses for each account (Omnilock,
+legacy Omnilock, PW-lock; screenshots 02 and 09), with the Omnilock one
+recommended. Each transaction below was read back from the chain: inputs,
+outputs and the Tranfr lock's args.
+
+| Step (who clicks) | Tx | Detail |
+|---|---|---|
+| Fund each wallet's PW-lock address (setup, faucet stand-in) | [`0x6499c797…83e57417`](https://pudge.explorer.nervos.org/transaction/0x6499c797fbc952f05903a9870fc43bffe249c92470519c74c108e05983e57417) | 500 CKB to the owner's PW-lock address, 100 CKB to the recipient's; both Omnilock addresses left as they were |
+| Owner: create, 200 CKB, 1-epoch period (MetaMask signs) | [`0xc16ec4b5…85369f92`](https://pudge.explorer.nervos.org/transaction/0xc16ec4b54ca7cf410539a3315315c8f419b72e2d4ee7f89eaf2deb8185369f92) | Tranfr cell: owner = the owner's Omnilock address, recipient = the recipient's Omnilock address, deadline 14275 + 307/450 |
+| Owner: renew with a 1-epoch delay (Update policy → Renew; MetaMask signs) | [`0x1a4229e9…8f8413d8`](https://pudge.explorer.nervos.org/transaction/0x1a4229e98d9ee1bf185667e6af21988f7cd60b1e15a0f7b4872e44bf8f8413d8) | spends the cell and an input from the owner's Omnilock address; new deadline 14275 + 157/225 |
+| Recipient: track the renewed cell by its tx hash | — | opens on the recipient view; the recipient-funding notice names the recipient's Omnilock address ("Send at least 63 CKB"), and Attempt claim is disabled |
+| Recipient: reopen after the deadline (epoch 14275 + 1261/1800), named address still empty | — | **DEADLINE PASSED**; funding notice still shown; **Attempt claim still disabled** (11) |
+| Fund the named recipient address (setup) | [`0x63c97960…3b2b6c4c`](https://pudge.explorer.nervos.org/transaction/0x63c97960047bc778228b484f09ee401a62b3cbfba5284091c71322333b2b6c4c) | 100 CKB to the recipient's Omnilock address, which held 0 before |
+| Recipient: reload | — | notice gone; "Ready to authorize: the recipient address holds 100 CKB."; **Attempt claim enabled** (12) |
+| Recipient: claim after the deadline (MetaMask signs) | [`0x0b9107a9…2fbfe212`](https://pudge.explorer.nervos.org/transaction/0x0b9107a99f58237dd9c3561dfd893ee0c1e8b4936b078e75618274ae2fbfe212) | committed. Input 0 is the renewed Tranfr cell (200 CKB), with since = the deadline (`0x2000e1009d0037c3`, 14275 + 157/225). Input 1 is the 100 CKB cell at the recipient's Omnilock address, which authorizes the claim. Output 0 is 200 CKB and output 1 is 99.99999386 CKB change, both to the recipient's Omnilock address |
+
+**What this run does and doesn't cover.**
+- It covers real MetaMask signing on the create, renew and recipient-claim
+  paths through the deployed site. On the deployed site it also covers the
+  new recipient-funding notice keeping the claim disabled, before and after
+  the deadline, until the named address was funded.
+- The owner's Omnilock address already held CKB (9,399.99918215 CKB from an
+  earlier faucet top-up), and the create transaction spent only that address's
+  cells. So this run does **not** exercise the change-to-owner case, where the
+  owner address starts empty. That case ran live with test wallets ("Owner
+  wallet funded only on another address" below). So the real-MetaMask claim
+  went through the new dashboard funding check but **not** through the new
+  create flow's change-to-owner path. The test-wallet run "Recipient claim
+  gated by the funding notice" below covers both in one cycle.
+- No owner reclaim has been signed in real MetaMask. Reclaim has run live
+  only with test wallets.
+- The claim is a plain-cell claim; no typed (UDT) cell was used with
+  MetaMask.
+
+**Confusing in the wallet flow:**
+1. MetaMask's signature prompt shows whichever EVM network MetaMask
+   happens to be on: **"Network: BNB Chain"** for create and **"Ethereum"**
+   for the claim (13), never CKB. It also shows a red **"Request from ⚠
+   tranfr-jet.vercel.app"** warning. Its main button reads **"Review alert"**
+   until the alert is opened; only then does it show **Confirm** (03, 04).
+   A user has to accept a security warning about an unfamiliar site to sign.
+2. The prompt shows only **"CKB transaction: 0x…"**, a 32-byte hash: nothing
+   about the amount, the recipient or which cell is spent (03, 07, 13). The user
+   can't check from MetaMask what they are signing.
+3. The dashboard's owner and recipient cards show the 20-byte lock-hash
+   prefix (`0xd367861e…921ffc0b`), not a `ckt1…` address, so it can't easily
+   be matched to an address the user knows (05, 10).
+4. A wallet that is only a recipient still sees the owner-funding notice on
+   the create screen ("The address that will own this policy … holds no CKB
+   of its own yet"), which is about creating, not claiming (09).
+5. The owner's browser still showed the leftover-keys notice from an older
+   version of the demo (01).
+6. After a successful claim, the dashboard shows no "claimed" state. The
+   badge says **LOADING**, and a red error reads "No live Tranfr cell at
+   0x1a42… (not found or already spent)". Only the activity ledger says
+   "Claim committed" (14), so a successful claim looks like a failure.
+
+Screenshots, in `docs/evidence/real-wallet-metamask/`:
+
+| File | Shows |
+|---|---|
+| `01-owner-connected.png` | Owner connected; the MetaMask account; the wallet row and balance |
+| `02-owner-three-addresses.png` | The owner wallet's three CKB addresses, "owns new policies" on the Omnilock one |
+| `03-create-signature-prompt-alert.png` | The create signing prompt: BNB Chain network, the site warning, "Review alert" |
+| `04-create-signature-prompt-confirm.png` | The same prompt after reviewing the alert: Confirm |
+| `05-owner-dashboard-after-create.png` | Owner dashboard after the create committed |
+| `06-renew-delay-1.png` | Update policy with a 1-epoch delay |
+| `07-renew-signature-prompt.png` | The renew signing prompt |
+| `08-recipient-connected-empty.png` | Recipient connected, 0 CKB, the funding hint |
+| `09-recipient-three-addresses-funded-pwlock.png` | The recipient wallet's three addresses after funding: 100 CKB on PW-lock only |
+| `10-recipient-dashboard-funding-notice.png` | The recipient's dashboard: recipient view, funding notice, claim blocked |
+| `11-recipient-deadline-passed-unfunded.png` | After the deadline, named address still empty: DEADLINE PASSED, notice shown, Attempt claim disabled |
+| `12-recipient-funded-ready.png` | After funding the named address: "Ready to authorize … holds 100 CKB", Attempt claim enabled |
+| `13-claim-signature-prompt.png` | The claim signing prompt (Ethereum network, site warning, CKB transaction hash) |
+| `14-after-claim.png` | After the claim: the ledger says "Claim committed", while the main panel shows the "No live Tranfr cell" error |
+
 ## Demo click-through with two CCC wallets (current)
 
 The demo UI driven on testnet with Playwright (`demo/e2e/lifecycle.spec.ts`)
@@ -134,6 +222,43 @@ the empty-owner-address notice ("at least 63 CKB": an Omnilock cell is 8 + 32
 | Owner: create | [`0x6885929c…f865b600`](https://pudge.explorer.nervos.org/transaction/0x6885929c74f897c3ebda6c6ae627263fc012f2b4eae58a0593f17deaf865b600) | 200 CKB policy; every input from the PW-lock address; change cell of 299.99981129 CKB, plain, at the **owner** address (output 1) |
 | Owner: renew (Send heartbeat) | [`0xd0471912…7a7b468b`](https://pudge.explorer.nervos.org/transaction/0xd04719124c5bfd82de0defde4726283304c9f9784aeb9e95664b77de7a7b468b) | authorized by an owner-address (Omnilock) input |
 | Owner: reclaim | [`0x219d1ef7…c836f0ce`](https://pudge.explorer.nervos.org/transaction/0x219d1ef7ddca8db1890af884c8e8c85c2a827edbbe384392ec31f979c836f0ce) | spends the renewed cell, authorized by an owner-address input |
+
+### Recipient claim gated by the funding notice (`recipient-claim-start` + `recipient-claim-finish`)
+
+Run on 2026-11-28 (create at 17:05 UTC, claim at 21:42 UTC) with the same
+working tree, against the same v2.2 deployment. This is the live recipient
+claim through the new create flow (change-to-owner) and the new dashboard
+check of the recipient's funding. **Both roles were test wallets** (the
+EIP-6963 wallet in `demo/e2e/test-wallet.ts`). These were two separate fresh
+wallets, each connected in its own browser context, not real MetaMask. Each
+wallet was funded only on its PW-lock address, so neither Omnilock address,
+the ones the policy names, held anything at the start. Each check below was
+read back from the chain or the page by the spec.
+
+| Role | Address |
+|---|---|
+| Owner (Omnilock, named in the policy) | `ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgjvz8evm3048ycq039nrp9mhtw0jrujqs8qq7q7nrz` |
+| Owner wallet's PW-lock address (the only one funded) | `ckt1qpvvtay34wndv9nckl8hah6fzzcltcqwcrx79apwp2a5lkd07fdxxqtq37txutafexqrufvccfwa6mnuslysypct4e5xw` |
+| Recipient (Omnilock, named in the policy) | `ckt1qrejnmlar3r452tcg57gvq8patctcgy8acync0hxfnyka35ywafvkqgjswnu34zzy4j595s702r7dmzc9yj3hgyaqqvg46rt` |
+| Recipient wallet's PW-lock address (funded first) | `ckt1qpvvtay34wndv9nckl8hah6fzzcltcqwcrx79apwp2a5lkd07fdxxqvr5lydgs39v4pdy8n6slnwckpfy5d6p8gfvu66d` |
+
+| Step (who clicks) | Tx | Detail |
+|---|---|---|
+| Fund the owner wallet's PW-lock address only (setup) | [`0xc5f03dfe…d85cbe4b`](https://pudge.explorer.nervos.org/transaction/0xc5f03dfe2e26688be241a5dbac3bb6af07c4457c1300f0d43f0a2409d85cbe4b) | 500 CKB; the owner address is empty and the demo shows the "at least 63 CKB" notice |
+| Owner: create A, 1-epoch deadline, naming the recipient's Omnilock address | [`0x93c43139…3c012c7b`](https://pudge.explorer.nervos.org/transaction/0x93c43139947bd35d2bcdc0884f328652e6b85528de520c081d6cd65f3c012c7b) | 200 CKB; deadline epoch 14275 + 1003/1800; change of 299.9998864 CKB, plain, at the owner address (output 1) |
+| Fund the recipient wallet's PW-lock address, not the named one (setup) | [`0x559740f6…26386dfd`](https://pudge.explorer.nervos.org/transaction/0x559740f61df124ecbd0c7ace16a24eb5e634f838c0cfc136bda8b3f626386dfd) | 100 CKB |
+| Recipient: track A before the deadline | — | funding notice shown, naming the Omnilock address; **Attempt claim disabled** |
+| Recipient: reopen A after the deadline (epoch 14275 + 1211/1800) | — | **DEADLINE PASSED**; notice still shown ("Send at least 63 CKB"); **Attempt claim still disabled**, so the gate holds once claiming is allowed |
+| Fund the named recipient address (setup) | [`0x8dc7f118…c5165d8e`](https://pudge.explorer.nervos.org/transaction/0x8dc7f1189f420b29ac78e02d204610e0100355691822d7d4c232277ac5165d8e) | 100 CKB |
+| Recipient: reload | — | notice gone; "Ready to authorize: the recipient address holds 100 CKB."; **Attempt claim enabled** |
+| Recipient: claim A | [`0x430b16a4…a7b3c207`](https://pudge.explorer.nervos.org/transaction/0x430b16a4d683f9a7e784708e33bc32edb4a8638e98c3c68139e079caa7b3c207) | committed; spends A; authorized by an input from the named (Omnilock) address; output 0 is 200 CKB to that address |
+
+Screenshots are in
+[`docs/evidence/recipient-claim-test-wallets/`](evidence/recipient-claim-test-wallets/):
+`rc-01-owner-address-empty.png`, `rc-02-created.png`,
+`rc-03-recipient-before-deadline.png`, `rc-04-deadline-passed-unfunded.png`
+(the notice and disabled button after the deadline),
+`rc-05-funded-ready.png`, and `rc-06-claimed.png`.
 
 ---
 

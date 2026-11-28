@@ -304,7 +304,8 @@ export function CreateScreen(props: CreateScreenProps) {
                   Connect wallet
                 </button>
                 <span>
-                  Designed for any wallet CCC supports; so far tested with scripted test wallets only. The lock
+                  Designed for any wallet CCC supports; tested on testnet with MetaMask, not yet with JoyID or
+                  other wallets. The lock
                   checks only that the transaction includes an input from the owner&rsquo;s or recipient&rsquo;s own
                   address.
                 </span>
