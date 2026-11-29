@@ -40,7 +40,7 @@ No witness, no mode byte: the lock reads only the script args and the transactio
    - The typed-cell refund rule holds (§5.1).
 3. Otherwise, fail (`ERR_NO_AUTHORIZING_INPUT`).
 
-Consequence: **a role's security is exactly the security of whatever lock its holder chose.** A hash prefix collision aside (infeasible at 160 bits, §2), nothing stops an owner or recipient from using a multisig, JoyID, or any other lock CCC (or any wallet) can produce and spend from — but equally nothing stops them from using a lock anyone can satisfy (`always-success`), which hands control of the cell to everyone, not just them (`docs/security-model.md`).
+Consequence: **a role's security is exactly the security of whatever lock its holder chose.** A hash prefix collision aside (infeasible at 160 bits, §2), nothing stops an owner or recipient from using a multisig, JoyID, or any other lock CCC (or any wallet) can produce and spend from — but equally nothing stops them from using a lock anyone can satisfy (`always-success`, or an anyone-can-pay address, whose cells anyone can include by topping them up), which hands control of the cell to everyone, not just them (`docs/security-model.md`).
 
 ## 4. `deadline_since` encoding (RFC 0017 epoch-with-fraction, absolute)
 

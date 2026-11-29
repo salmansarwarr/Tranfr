@@ -1,5 +1,5 @@
 import { ccc } from "@ckb-ccc/connector-react";
-import { TranfrClient, NOMINAL_HOURS_PER_EPOCH, lockHashPrefix } from "../../sdk/src/index.js";
+import { TranfrClient, NOMINAL_HOURS_PER_EPOCH, decodeArgs, lockHashPrefix } from "../../sdk/src/index.js";
 
 export const client = new ccc.ClientPublicTestnet();
 export const tranfr = new TranfrClient({ client });
@@ -82,6 +82,20 @@ export function epochToNumber(epoch: ccc.Epoch): number {
 
 export function sinceToEpoch(since: bigint): ccc.Epoch {
   return ccc.Epoch.fromNum(since & 0x00ff_ffff_ffff_ffffn);
+}
+
+/**
+ * The period a renewal actually set: its new deadline (output 0's args) minus
+ * the tip epoch it was built against, rounded to whole epochs. The SDK picks
+ * the period itself when none is given (the cell's own, at least 540 epochs),
+ * so the page reads it back from the transaction instead of assuming.
+ */
+export function renewedPeriodEpochs(tx: ccc.Transaction, tipEpochSince: bigint): number | undefined {
+  const lock = tx.outputs[0]?.lock;
+  if (!lock) return undefined;
+  const deadline = decodeArgs(lock.args).deadlineSince;
+  const period = epochToNumber(sinceToEpoch(deadline)) - epochToNumber(sinceToEpoch(tipEpochSince));
+  return period > 0 ? Math.round(period) : undefined;
 }
 
 export function formatEpoch(epoch: ccc.Epoch): string {

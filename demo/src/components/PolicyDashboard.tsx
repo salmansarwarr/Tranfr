@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ccc } from "@ckb-ccc/connector-react";
-import { DEFAULT_DURATION_EPOCHS, TranfrStatus } from "../../../sdk/src/index.js";
+import { DEFAULT_DURATION_EPOCHS, TranfrStatus, unsafeLockReason } from "../../../sdk/src/index.js";
 import {
   ChainClock,
   Identity,
@@ -12,6 +12,7 @@ import {
   estimateEpochTimeMs,
   formatCkb,
   formatEpoch,
+  renewedPeriodEpochs,
   scriptFromAddress,
   shortHex,
   sinceToEpoch,
@@ -80,10 +81,13 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   const [newRecipient, setNewRecipient] = useState("");
   const [reclaimTo, setReclaimTo] = useState("");
   const [claimTo, setClaimTo] = useState("");
-  // Plain CKB at the exact recipient address, when this wallet holds that
-  // role. Controlling the address isn't enough to claim: the lock needs an
+  // Plain CKB at each exact role address this wallet holds, by lock-hash
+  // prefix. Controlling the address isn't enough to act: the lock needs an
   // input from that address itself, so it must hold a spendable cell.
-  const [recipientFunds, setRecipientFunds] = useState<{ prefix: string; balance: bigint }>();
+  const [roleFunds, setRoleFunds] = useState<Record<string, bigint>>({});
+  // Why a role address this wallet holds would let anyone act in that role
+  // (anyone-can-pay and the like), by prefix.
+  const [unsafeRoles, setUnsafeRoles] = useState<Record<string, string>>({});
 
   useEffect(() => {
     // Spent by this page: the outcome is already known, and the cell is gone.
@@ -114,15 +118,25 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   }, [cell.txHash, cell.index, cell.spent, refreshToken]);
 
   useEffect(() => {
-    const address = status && addressForRole(account, status.recipientLockHashPrefix);
-    if (!address) return;
+    if (!status) return;
+    const addresses = [status.ownerLockHashPrefix, status.recipientLockHashPrefix]
+      .map((prefix) => addressForRole(account, prefix))
+      .filter((address) => address !== undefined);
+    if (addresses.length === 0) return;
     let cancelled = false;
     // getBalanceSingle counts plain cells only (no type script, empty data):
-    // exactly the cells the SDK can use to authorize a claim.
-    client
-      .getBalanceSingle(address.script)
-      .then((balance) => !cancelled && setRecipientFunds({ prefix: address.lockHashPrefix, balance }))
-      .catch(() => !cancelled && setRecipientFunds(undefined));
+    // exactly the cells the SDK can use to authorize a spend.
+    Promise.all(addresses.map(async (a) => [a.lockHashPrefix, await client.getBalanceSingle(a.script)] as const))
+      .then((entries) => !cancelled && setRoleFunds(Object.fromEntries(entries)))
+      .catch(() => !cancelled && setRoleFunds({}));
+    Promise.all(addresses.map(async (a) => [a.lockHashPrefix, await unsafeLockReason(client, a.script)] as const))
+      .then((entries) => {
+        if (cancelled) return;
+        const unsafe: Record<string, string> = {};
+        for (const [prefix, reason] of entries) if (reason) unsafe[prefix] = reason;
+        setUnsafeRoles(unsafe);
+      })
+      .catch(() => !cancelled && setUnsafeRoles({}));
     return () => {
       cancelled = true;
     };
@@ -137,7 +151,11 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
     setViewingAs(!isOwner && isRecipient ? "recipient" : "owner");
   }, [status?.ownerLockHashPrefix, status?.recipientLockHashPrefix, account]);
 
-  async function run(label: string, build: () => Promise<ccc.Transaction>, after: (txHash: ccc.Hex) => void) {
+  async function run(
+    label: string,
+    build: () => Promise<ccc.Transaction>,
+    after: (txHash: ccc.Hex, tx: ccc.Transaction) => void,
+  ) {
     setBusy(label);
     setActionError(undefined);
     try {
@@ -146,7 +164,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
       props.onLog(`${label} submitted, waiting for it to be committed…`, txHash);
       await client.waitTransaction(txHash, 0, 180_000);
       props.onLog(`${label} committed.`, txHash);
-      after(txHash);
+      after(txHash, tx);
     } catch (err) {
       setActionError(errorMessage(err));
     } finally {
@@ -276,15 +294,20 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   const recipientAddress = addressForRole(account, status.recipientLockHashPrefix);
   const isOwner = ownerAddress !== undefined;
   const isRecipient = recipientAddress !== undefined;
-  const recipientBalance =
-    recipientAddress && recipientFunds?.prefix === recipientAddress.lockHashPrefix ? recipientFunds.balance : undefined;
+  const recipientBalance = recipientAddress ? roleFunds[recipientAddress.lockHashPrefix] : undefined;
   const recipientUnfunded = recipientBalance === 0n;
+  const ownerBalance = ownerAddress ? roleFunds[ownerAddress.lockHashPrefix] : undefined;
+  const ownerUnfunded = ownerBalance === 0n;
   // Any plain cell there will do; the smallest one that lock can hold is the least to send.
-  const recipientMinCellCkb = recipientAddress
-    ? ccc.CellOutput.from({ capacity: 0, lock: recipientAddress.script }).occupiedSize
-    : 0;
+  const minCellCkb = (address: { script: ccc.Script } | undefined) =>
+    address ? ccc.CellOutput.from({ capacity: 0, lock: address.script }).occupiedSize : 0;
+  const recipientMinCellCkb = minCellCkb(recipientAddress);
+  const ownerMinCellCkb = minCellCkb(ownerAddress);
+  const ownerUnsafe = ownerAddress ? unsafeRoles[ownerAddress.lockHashPrefix] : undefined;
+  const recipientUnsafe = recipientAddress ? unsafeRoles[recipientAddress.lockHashPrefix] : undefined;
   const claimable = status.isClaimable;
-  const deadlineMs = clock ? estimateEpochTimeMs(clock, epochToNumber(deadlineEpoch)) : undefined;
+  const deadlineValid = status.deadlineValid;
+  const deadlineMs = clock && deadlineValid ? estimateEpochTimeMs(clock, epochToNumber(deadlineEpoch)) : undefined;
   const remainingMs = deadlineMs === undefined ? undefined : deadlineMs - now;
 
   // The window the progress bar fills: the period this cell was created or
@@ -295,7 +318,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
     ? 100
     : Math.max(0, Math.min(100, ((windowEpochs - remainingEpochs) / windowEpochs) * 100));
 
-  const badge = claimable ? "DEADLINE PASSED" : "ACTIVE";
+  const badge = !deadlineValid ? "NO VALID DEADLINE" : claimable ? "DEADLINE PASSED" : "ACTIVE";
   const renewValid = renewEpochs.trim() === "" || (Number.isInteger(Number(renewEpochs)) && Number(renewEpochs) >= 1);
 
   // Heartbeat/renew/reclaim/claim on a typed cell (e.g. a UDT) need that
@@ -305,12 +328,17 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   // policies are watch-only here.
   const isTyped = !!status.cell.cellOutput.type;
 
+  // The renewal's period, read back from its own transaction: without an
+  // explicit delay the SDK renews for the cell's period, never less than
+  // 540 epochs, which can differ from the period this page recorded.
+  const renewedPeriod = (tx: ccc.Transaction) => renewedPeriodEpochs(tx, status!.currentEpochSince);
+
   /** Primary action: extends the deadline only, never touches the recipient. */
   async function heartbeat() {
     await run(
       "Renew",
       async () => tranfr.renewTranfr({ cell: status!.cell, ownerSigner: account!.signer }),
-      (txHash) => props.onRenewed(txHash, cell.durationEpochs),
+      (txHash, tx) => props.onRenewed(txHash, renewedPeriod(tx)),
     );
   }
 
@@ -327,7 +355,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
           allowEarlierDeadline: allowEarlier,
           newRecipientLock: newRecipient.trim() ? await scriptFromAddress(newRecipient) : undefined,
         }),
-      (txHash) => props.onRenewed(txHash, epochs ? Number(epochs) : cell.durationEpochs),
+      (txHash, tx) => props.onRenewed(txHash, epochs ? Number(epochs) : renewedPeriod(tx)),
     );
   }
 
@@ -362,8 +390,16 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
               )}
             </div>
 
+            {!deadlineValid && (
+              <p className="notice invalid-deadline">
+                <strong>The recipient can never claim this policy.</strong> Its deadline isn&rsquo;t an absolute
+                epoch value, the only kind the lock accepts, so the recovery window never opens. The owner can still
+                reclaim it. Cells aren&rsquo;t checked when they&rsquo;re created, so this one wasn&rsquo;t built by
+                this demo or the SDK.
+              </p>
+            )}
             <p className="countdown-label">
-              {claimable ? "Recovery window is open" : "Recovery window opens in"}
+              {!deadlineValid ? "Recovery window" : claimable ? "Recovery window is open" : "Recovery window opens in"}
             </p>
             <div
               className="countdown"
@@ -397,7 +433,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
               <div className="account-card">
                 <span>RECOVERY RECIPIENT</span>
                 <strong title={status.recipientLockHashPrefix}>{shortHex(status.recipientLockHashPrefix)}</strong>
-                <p>{claimable ? "Can claim (now)" : "Blocked by time-lock"}</p>
+                <p>{!deadlineValid ? "Can never claim" : claimable ? "Can claim (now)" : "Blocked by time-lock"}</p>
                 {recipientAddress && (
                   <span className="account-tag" title={recipientAddress.address}>
                     your wallet{recipientAddress !== account?.primary ? " (another of its addresses)" : ""}
@@ -441,6 +477,22 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                   to act on it.
                 </p>
               )}
+              {(ownerUnsafe || recipientUnsafe) && (
+                <div className="notice unsafe-role">
+                  <p>
+                    <strong>
+                      Anyone can act as this policy&rsquo;s {ownerUnsafe ? "owner" : "recovery recipient"}.
+                    </strong>{" "}
+                    The address it names for that role is one of your wallet&rsquo;s, but{" "}
+                    {ownerUnsafe ?? recipientUnsafe}. The lock accepts any input from that address as
+                    authorization, so anyone can include one
+                    {ownerUnsafe ? " and take the funds at any time" : " and claim once the deadline passes"}.
+                    {ownerUnsafe
+                      ? " Reclaim to a normal address now."
+                      : " If you own this policy too, renew it with a normal recipient address."}
+                  </p>
+                </div>
+              )}
               {viewingAs === "owner" ? (
                 <>
                   <p className="role-controls-message">
@@ -450,12 +502,31 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         : "Connect the owner's wallet to act as owner."
                       : claimable
                         ? "Deadline has passed. You can still reclaim — crossing the deadline never removes your right to your own assets."
-                        : "Your assets remain under your control. Send a heartbeat to reset the recovery timer."}
+                        : "Your assets remain under your control. Send a heartbeat to push the deadline back."}
                   </p>
+                  {ownerAddress && ownerUnfunded && (
+                    <div className="notice owner-funding">
+                      <p>
+                        <strong>Fund the owner address before renewing or reclaiming.</strong> Your wallet controls
+                        the address this policy names as owner, but that exact address holds no spendable CKB. Each
+                        owner action is authorized by an input from that address, so CKB on your wallet&rsquo;s other
+                        addresses can&rsquo;t stand in for it. Send at least {ownerMinCellCkb} CKB (the smallest cell
+                        that address can hold) to:
+                      </p>
+                      <p className="mono wrap selectable">{ownerAddress.address}</p>
+                    </div>
+                  )}
+                  {isOwner && (
+                    <p className="hint heartbeat-period">
+                      A heartbeat renews for this policy&rsquo;s own period, never less than {DEFAULT_DURATION_EPOCHS.toString()}{" "}
+                      epochs (&asymp; 90 days), so a short test period becomes 90 days. To renew for a shorter delay, set
+                      it under Update policy.
+                    </p>
+                  )}
                   <button
                     type="button"
                     className="role-controls-button role-primary"
-                    disabled={!isOwner || !!busy || isTyped}
+                    disabled={!isOwner || !!busy || isTyped || ownerUnfunded}
                     onClick={() => heartbeat()}
                   >
                     {busy === "Renew" ? "Sending heartbeat…" : "Send heartbeat"}
@@ -464,7 +535,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                     <button
                       type="button"
                       className="heartbeat-button"
-                      disabled={!isOwner || !!busy || isTyped}
+                      disabled={!isOwner || !!busy || isTyped || ownerUnfunded}
                       onClick={() =>
                         run(
                           "Reclaim",
@@ -541,7 +612,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                         <button
                           type="button"
                           className="amber-button"
-                          disabled={!isOwner || !!busy || !renewValid || isTyped}
+                          disabled={!isOwner || !!busy || !renewValid || isTyped || ownerUnfunded}
                           onClick={() => updatePolicy()}
                         >
                           {busy === "Renew" ? "Renewing…" : "Renew"}
@@ -557,7 +628,9 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                       ? account
                         ? "This policy names another wallet as its recovery recipient; they claim by connecting it."
                         : "Connect the recipient's wallet to claim."
-                      : claimable
+                      : !deadlineValid
+                        ? "This policy's deadline is invalid, so the recipient can never claim it."
+                        : claimable
                         ? "Open. You may claim now — but the owner can still reclaim first. Whoever's transaction lands first wins."
                         : "The recovery window is not open yet. You may claim after the deadline if the owner has not reclaimed."}
                   </p>

@@ -105,7 +105,7 @@ jobs:
         working-directory: demo
       # The lifecycle spec is excluded: it spends real testnet CKB and needs
       # funder keys. Run it by hand (see demo/e2e/lifecycle.spec.ts).
-      - run: npm run e2e -- e2e/wallet-mode.spec.ts e2e/copy-address.spec.ts e2e/heartbeat-recipient.spec.ts e2e/multi-address.spec.ts
+      - run: npm run e2e -- e2e/wallet-mode.spec.ts e2e/copy-address.spec.ts e2e/heartbeat-recipient.spec.ts e2e/multi-address.spec.ts e2e/spent-state.spec.ts e2e/dashboard-fixes.spec.ts
         working-directory: demo
       - uses: actions/upload-artifact@v4
         if: failure()

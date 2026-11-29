@@ -38,6 +38,12 @@ export interface TranfrStatus {
   ownerLockHashPrefix: ccc.Hex;
   recipientLockHashPrefix: ccc.Hex;
   deadlineSince: bigint;
+  /**
+   * Whether `deadlineSince` is absolute epoch-with-fraction. When false the
+   * recipient can never claim (the owner still can), and `epochsRemaining`
+   * is 0 without meaning "claimable".
+   */
+  deadlineValid: boolean;
   isClaimable: boolean;
   currentEpochSince: bigint;
   epochsRemaining: bigint;
@@ -52,6 +58,12 @@ export interface CreateTranfrParams {
   recipientLock: ccc.ScriptLike;
   capacity: ccc.NumLike;
   durationEpochs?: bigint;
+  /**
+   * Accept a role lock the SDK recognizes as anyone-can-spend (always-success,
+   * anyone-can-pay, Omnilock in anyone-can-pay mode) instead of refusing it.
+   * Only for testing: anyone could then act in that role.
+   */
+  allowUnsafeLock?: boolean;
 }
 
 /**
@@ -79,6 +91,12 @@ export interface RenewTranfrParams {
   /** Allow a renewal whose new deadline is earlier than the current one. Off by default. */
   allowEarlierDeadline?: boolean;
   newRecipientLock?: ccc.ScriptLike;
+  /**
+   * Accept a role lock the SDK recognizes as anyone-can-spend (always-success,
+   * anyone-can-pay, Omnilock in anyone-can-pay mode) instead of refusing it.
+   * Only for testing: anyone could then act in that role.
+   */
+  allowUnsafeLock?: boolean;
   /** Fee rate in shannons/KB. Defaults to DEFAULT_FEE_RATE. */
   feeRate?: ccc.NumLike;
   /** Cell deps for the cell's type script, if it has one. Required in that case: they must be in the

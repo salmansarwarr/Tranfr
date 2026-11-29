@@ -131,6 +131,15 @@ outputs and the Tranfr lock's args.
    of its own yet"), which is about creating, not claiming (09).
 5. The owner's browser still showed the leftover-keys notice from an older
    version of the demo (01).
+6. After a successful claim, the dashboard showed no "claimed" state. The
+   badge said **LOADING**, and a red error read "No live Tranfr cell at
+   0x1a42… (not found or already spent)". Only the activity ledger said
+   "Claim committed" (14), so a successful claim looked like a failure.
+   **Changed in `c2107d5`:** a claim or reclaim sent from the page now shows
+   a CLAIMED/SPENT outcome with its transaction, and a cell spent elsewhere
+   shows a neutral "already spent" message. That change is covered by
+   mocked-chain e2e tests (`demo/e2e/spent-state.spec.ts`) only; it has
+   **not** been re-run with real MetaMask or on testnet.
 
 Screenshots, in `docs/evidence/real-wallet-metamask/`:
 
@@ -149,6 +158,7 @@ Screenshots, in `docs/evidence/real-wallet-metamask/`:
 | `11-recipient-deadline-passed-unfunded.png` | After the deadline, named address still empty: DEADLINE PASSED, notice shown, Attempt claim disabled |
 | `12-recipient-funded-ready.png` | After funding the named address: "Ready to authorize … holds 100 CKB", Attempt claim enabled |
 | `13-claim-signature-prompt.png` | The claim signing prompt (Ethereum network, site warning, CKB transaction hash) |
+| `14-after-claim.png` | After the claim, on the build this run used: the ledger says "Claim committed", while the main panel shows the "No live Tranfr cell" error (item 6) |
 
 ## Demo click-through with two CCC wallets (current)
 

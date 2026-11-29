@@ -89,10 +89,12 @@ limits: [`docs/security-model.md`](docs/security-model.md).
   recipient can now be any lock — a multisig, JoyID, a hardware wallet's own
   scheme — because the lock only checks that a matching input is present, not
   that a specific signature verifies. The flip side: a role given a lock
-  anyone can satisfy (such as `always-success`) hands that role to everyone,
-  and the on-chain lock itself cannot tell the difference. The SDK's
-  `warnIfUnsafeLock` only warns on a handful of known-unsafe locks; it is not
-  a guarantee.
+  anyone can satisfy (such as `always-success`, or an anyone-can-pay address,
+  whose cells anyone can include by topping them up) hands that role to
+  everyone, and the on-chain lock itself cannot tell the difference. The SDK
+  refuses the anyone-can-spend locks it recognizes when a role is named
+  (`allowUnsafeLock` overrides, for testing); that is best effort, not a
+  guarantee.
 - **It doesn't protect against a stolen owner key.** The owner path is
   unconditional, so a thief with the owner key has full control. Tranfr
   covers inactivity and key loss, not theft.
@@ -152,13 +154,14 @@ docs/                    Spec, security model, deployment record, epoch-length d
 ## Using it
 
 Requirements: Rust with the `riscv64imac-unknown-none-elf` target and clang
-≥ 14 (for building the contract), and Node.js 18+.
+≥ 14 (for building the contract), and Node.js 20+ (`engines` and CI use 20; on Node 18 the demo's
+`npm run e2e` can't load its TypeScript config).
 
 ```bash
 npm install
 
 npm run test:contract    # 51 Rust tests: lock unit + integration (incl. the Time Lock + Cheque composition eval), since-comparison
-npm run test:sdk         # 56 SDK tests, incl. the TypeScript since-comparison
+npm run test:sdk         # 62 SDK tests, incl. the TypeScript since-comparison
 npm run build            # SDK -> sdk/dist (JS + .d.ts); the package entry points
 npm run typecheck
 

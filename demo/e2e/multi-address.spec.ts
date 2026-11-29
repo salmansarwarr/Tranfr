@@ -201,7 +201,12 @@ test("PolicyDashboard with no wallet connected offers to connect, then recognise
   const walletKey = secp256k1.utils.randomSecretKey();
   const [, , pwLock] = await testWalletAddresses(walletKey);
   const chain = new MockChain();
-  const policyTx = chain.seed([{ lock: tranfrLock(pwLock, await secp256k1Lock(OTHER_KEY)), ckb: 200 }]);
+  // The owner address holds a plain cell, so heartbeat can be authorized once connected
+  // (without one the dashboard keeps owner actions disabled behind a funding notice).
+  const policyTx = chain.seed([
+    { lock: tranfrLock(pwLock, await secp256k1Lock(OTHER_KEY)), ckb: 200 },
+    { lock: pwLock, ckb: 100 },
+  ]);
   await chain.install(page);
   await installTestWallet(page, walletKey);
   await trackCells(page, [{ txHash: policyTx, index: 0, durationEpochs: 200 }]);

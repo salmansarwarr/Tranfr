@@ -55,28 +55,82 @@ function validateDeadlineEpoch(epoch: ccc.Epoch, label: string): void {
   }
 }
 
+/** Omnilock's "omni lock flags" byte (args[21]): bit 1 turns on anyone-can-pay mode. */
+const OMNILOCK_ACP_FLAG = 0x02;
+const OMNILOCK_FLAGS_OFFSET = 21;
+
+async function knownScriptIs(client: ccc.Client, lock: ccc.Script, known: ccc.KnownScript): Promise<boolean> {
+  const info = await client.getKnownScript(known).catch(() => undefined);
+  return info !== undefined && lock.codeHash === info.codeHash && lock.hashType === info.hashType;
+}
+
 /**
- * Authorization is delegated (docs/security-model.md): the lock verifies no
- * signature of its own, so the security of a role is exactly the security of
- * whatever lock its holder picked. A lock that anyone can unlock — the
- * canonical example is `always-success` — hands control of the cell to
- * everyone, not just the intended owner/recipient. This doesn't throw (any
- * lock is structurally valid, by design); it warns so a caller who picked
- * such a lock by mistake has a chance to notice.
+ * Authorization is delegated (docs/security-model.md §2.4): the lock verifies
+ * no signature of its own, so the security of a role is exactly the security
+ * of whatever lock its holder picked. A lock whose cells anyone can put in a
+ * transaction hands that role to everyone. Returns why `lockLike` is such a
+ * lock, or undefined when it isn't one this SDK recognizes:
+ *
+ * - `always-success`: anyone can spend it outright.
+ * - anyone-can-pay, and Omnilock with its anyone-can-pay flag: anyone can
+ *   spend such a cell without a signature as long as they return at least its
+ *   capacity to the same lock, so including it as an input costs them nothing.
+ *   CCC's CKB-key signers list ACP addresses among a wallet's own addresses.
+ *
+ * Best effort: a lock this doesn't recognize isn't thereby safe.
  */
+export async function unsafeLockReason(client: ccc.Client, lockLike: ccc.ScriptLike): Promise<string | undefined> {
+  const lock = ccc.Script.from(lockLike);
+  if (await knownScriptIs(client, lock, ccc.KnownScript.AlwaysSuccess)) {
+    return "it is an always-success lock, which anyone can spend";
+  }
+  if (await knownScriptIs(client, lock, ccc.KnownScript.AnyoneCanPay)) {
+    return "it is an anyone-can-pay address, whose cells anyone can spend by topping them up";
+  }
+  if (await knownScriptIs(client, lock, ccc.KnownScript.OmniLock)) {
+    const args = ccc.bytesFrom(lock.args);
+    if (args.length > OMNILOCK_FLAGS_OFFSET && (args[OMNILOCK_FLAGS_OFFSET] & OMNILOCK_ACP_FLAG) !== 0) {
+      return "it is an Omnilock address in anyone-can-pay mode, whose cells anyone can spend by topping them up";
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Refuses a role lock `unsafeLockReason` recognizes, unless the caller sets
+ * `allowUnsafeLock` (then it only warns). Used where a role is *named*
+ * (create, renew with a new recipient), never where an existing role spends:
+ * the holder of a policy that already names such a lock must still be able
+ * to reclaim it.
+ */
+async function assertSafeRoleLock(
+  client: ccc.Client,
+  lockLike: ccc.ScriptLike,
+  role: "owner" | "recipient",
+  allowUnsafeLock: boolean | undefined,
+): Promise<void> {
+  const reason = await unsafeLockReason(client, lockLike);
+  if (!reason) return;
+  const message =
+    `The ${role} lock can't safely hold the ${role} role: ${reason}. Anyone could then act as ${role}, ` +
+    "not just the intended party.";
+  if (!allowUnsafeLock) throw new Error(`${message} Use a normal signing address, or set allowUnsafeLock for testing.`);
+  console.warn(message);
+}
+
+/** Warns (never throws) when `lockLike` is a lock `unsafeLockReason` recognizes. */
 export async function warnIfUnsafeLock(
   client: ccc.Client,
   lockLike: ccc.ScriptLike,
   role: "owner" | "recipient",
 ): Promise<void> {
-  const lock = ccc.Script.from(lockLike);
-  const alwaysSuccess = await client.getKnownScript(ccc.KnownScript.AlwaysSuccess).catch(() => undefined);
-  if (alwaysSuccess && lock.codeHash === alwaysSuccess.codeHash) {
-    console.warn(
-      `The ${role} lock is always-success: anyone can spend this cell as ${role}, not just the intended party. ` +
-        "This is almost certainly a mistake outside of testing.",
-    );
-  }
+  const reason = await unsafeLockReason(client, lockLike);
+  if (reason) console.warn(`The ${role} lock is unsafe for this role: ${reason}. Anyone could act as ${role}.`);
+}
+
+/** Whether `deadlineSince` is absolute epoch-with-fraction, the only encoding the recipient path accepts. */
+export function isValidDeadlineSince(deadlineSince: bigint): boolean {
+  return deadlineSince >> 56n === EPOCH_FRACTION_FLAG;
 }
 
 /**
@@ -136,6 +190,22 @@ export class TranfrClient {
   }
 
   /**
+   * Throws unless `cell` is locked by this client's configured deployment
+   * (code hash and hash type). Every builder calls it, so a cell from another
+   * deployment or another lock fails here, with the reason, instead of
+   * producing a transaction the chain rejects.
+   */
+  public assertTranfrCell(cell: ccc.Cell): void {
+    const lock = cell.cellOutput.lock;
+    if (lock.codeHash !== this.config.codeHash || lock.hashType !== this.config.hashType) {
+      throw new Error(
+        `not a Tranfr cell: its lock is ${lock.codeHash} (${lock.hashType}), not this deployment's ` +
+          `${this.config.codeHash} (${this.config.hashType})`,
+      );
+    }
+  }
+
+  /**
    * Fetches the live Tranfr cell, decodes its lock args, and combines that
    * with `isRecoveryEligible` to report its current status.
    */
@@ -147,18 +217,16 @@ export class TranfrClient {
       throw new Error(`No live Tranfr cell at ${outPoint.txHash}:${outPoint.index} (not found or already spent)`);
     }
 
-    const lock = cell.cellOutput.lock;
-    if (lock.codeHash !== this.config.codeHash || lock.hashType !== this.config.hashType) {
-      throw new Error("not a Tranfr cell");
-    }
+    this.assertTranfrCell(cell);
 
     const args = decodeArgs(cell.cellOutput.lock.args);
+    const deadlineValid = isValidDeadlineSince(args.deadlineSince);
     const tipEpoch = await this.getTipEpoch();
     const currentEpochSince = this.epochToSince(tipEpoch);
     const isClaimable = recipientPathEligible(currentEpochSince, args.deadlineSince);
 
     let epochsRemaining = 0n;
-    if (!isClaimable) {
+    if (!isClaimable && deadlineValid) {
       const deadlineEpoch = ccc.Epoch.fromNum(args.deadlineSince & SINCE_EPOCH_VALUE_MASK);
       const remaining = deadlineEpoch.sub(tipEpoch).normalizeCanonical();
       const wholeRemaining = BigInt(remaining.integer);
@@ -171,6 +239,7 @@ export class TranfrClient {
       ownerLockHashPrefix: args.ownerLockHashPrefix,
       recipientLockHashPrefix: args.recipientLockHashPrefix,
       deadlineSince: args.deadlineSince,
+      deadlineValid,
       isClaimable,
       currentEpochSince,
       epochsRemaining,
@@ -195,8 +264,8 @@ export class TranfrClient {
       );
     }
 
-    await warnIfUnsafeLock(this.client, params.ownerLock, "owner");
-    await warnIfUnsafeLock(this.client, params.recipientLock, "recipient");
+    await assertSafeRoleLock(this.client, params.ownerLock, "owner", params.allowUnsafeLock);
+    await assertSafeRoleLock(this.client, params.recipientLock, "recipient", params.allowUnsafeLock);
     const durationEpochs = params.durationEpochs ?? DEFAULT_DURATION_EPOCHS;
     validateDurationEpochs(durationEpochs, "durationEpochs");
 
@@ -277,7 +346,7 @@ export class TranfrClient {
     signer: ccc.Signer,
     expectedLockHashPrefix: ccc.Hex,
     role: "owner" | "recipient",
-  ): Promise<void> {
+  ): Promise<ccc.Script> {
     const addresses = await signer.getAddressObjs();
     const match = addresses.find((address) => lockHashPrefix(address.script) === expectedLockHashPrefix);
     if (!match) {
@@ -295,7 +364,7 @@ export class TranfrClient {
     })) {
       if (tx.inputs.some((input) => input.previousOutput.eq(cell.outPoint))) continue;
       tx.addInput(cell);
-      return;
+      return match.script;
     }
     throw new Error(
       `No spendable cell found for the ${role} address (prefix ${expectedLockHashPrefix}); ` +
@@ -307,10 +376,12 @@ export class TranfrClient {
    * Shared tail end of renew/reclaim/claim. Tranfr's lock has no witness of
    * its own to sign: authorization is the presence of an input locked to the
    * expected role (added above) even when the transaction already balances,
-   * so the on-chain check always has one to find. `completeFeeBy` then pays
-   * the fee from `signer` (any of its addresses, and any shortfall besides)
-   * and returns any excess as change back to the signer's own recommended
-   * address, and `signTransaction` signs it.
+   * so the on-chain check always has one to find. `completeFeeChangeToLock`
+   * then pays the fee from `signer` (any of its addresses, and any shortfall
+   * besides) and returns the change to that same role address, not the
+   * signer's recommended one: the authorizing cell was just spent, and the
+   * change cell replaces it, so the role can authorize its next spend too
+   * even when it's held by a non-recommended address. `signTransaction` signs.
    */
   private async finalizeSpend(
     tx: ccc.Transaction,
@@ -319,8 +390,8 @@ export class TranfrClient {
     expectedLockHashPrefix: ccc.Hex,
     role: "owner" | "recipient",
   ): Promise<ccc.Transaction> {
-    await this.addRoleAuthorizingInput(tx, signer, expectedLockHashPrefix, role);
-    await tx.completeFeeBy(signer, feeRate ?? DEFAULT_FEE_RATE);
+    const roleLock = await this.addRoleAuthorizingInput(tx, signer, expectedLockHashPrefix, role);
+    await tx.completeFeeChangeToLock(signer, roleLock, feeRate ?? DEFAULT_FEE_RATE);
     return signer.signTransaction(tx);
   }
 
@@ -332,8 +403,9 @@ export class TranfrClient {
    */
   public async renewTranfr(params: RenewTranfrParams): Promise<ccc.Transaction> {
     const { cell, ownerSigner, newDurationEpochs, newRecipientLock, feeRate, allowEarlierDeadline } = params;
+    this.assertTranfrCell(cell);
     const currentArgs = decodeArgs(cell.cellOutput.lock.args);
-    const hasValidDeadline = currentArgs.deadlineSince >> 56n === EPOCH_FRACTION_FLAG;
+    const hasValidDeadline = isValidDeadlineSince(currentArgs.deadlineSince);
     const currentDeadline = ccc.Epoch.fromNum(currentArgs.deadlineSince & SINCE_EPOCH_VALUE_MASK).normalizeBase();
 
     if (newDurationEpochs !== undefined) validateDurationEpochs(newDurationEpochs, "newDurationEpochs");
@@ -363,7 +435,7 @@ export class TranfrClient {
       BigInt(deadlineEpoch.denominator),
     );
 
-    if (newRecipientLock) await warnIfUnsafeLock(this.client, newRecipientLock, "recipient");
+    if (newRecipientLock) await assertSafeRoleLock(this.client, newRecipientLock, "recipient", params.allowUnsafeLock);
     const recipientLockHashPrefix = newRecipientLock
       ? lockHashPrefix(newRecipientLock)
       : currentArgs.recipientLockHashPrefix;
@@ -391,6 +463,7 @@ export class TranfrClient {
    */
   public async buildOwnerReclaim(params: ReclaimTranfrParams): Promise<ccc.Transaction> {
     const { cell, ownerSigner, feeRate } = params;
+    this.assertTranfrCell(cell);
     const args = decodeArgs(cell.cellOutput.lock.args);
     const toLock = params.toLock
       ? ccc.Script.from(params.toLock)
@@ -414,6 +487,7 @@ export class TranfrClient {
    */
   public async buildRecoveryClaim(params: ClaimTranfrParams): Promise<ccc.Transaction> {
     const { cell, recipientSigner, feeRate } = params;
+    this.assertTranfrCell(cell);
     const args = decodeArgs(cell.cellOutput.lock.args);
 
     if (!(await this.isRecoveryEligible(args.deadlineSince))) {

@@ -283,31 +283,67 @@ test("createTranfr accepts a non-secp256k1 lock for either role (authorization i
   const rpcClient = testClient([100n, 0n, 1n]);
   const client = new TranfrClient({ client: rpcClient });
   const ownerLock = await secp256k1LockOf(OWNER_PRIVATE_KEY, rpcClient);
-  const alwaysSuccess = await rpcClient.getKnownScript(ccc.KnownScript.AlwaysSuccess);
-  const oddRecipientLock = ccc.Script.from({ codeHash: alwaysSuccess.codeHash, hashType: alwaysSuccess.hashType, args: "0x" });
+  const oddRecipientLock = ccc.Script.from({ codeHash: `0x${"11".repeat(32)}`, hashType: "type", args: `0x${"aa".repeat(20)}` });
 
-  // Must not throw: any lock is structurally valid as owner or recipient now.
+  // Must not throw: any lock that isn't recognizably anyone-can-spend is valid as owner or recipient.
   const tx = await client.createTranfr({ ownerLock, recipientLock: oddRecipientLock, capacity: 300_00000000n });
   const args = decodeArgs(tx.outputs[0].lock.args);
   assert.equal(args.recipientLockHashPrefix, lockHashPrefix(oddRecipientLock));
 });
 
-test("createTranfr warns when a role is given a known-unsafe lock (always-success)", async () => {
+/** Locks anyone can put in a transaction as an input, so they'd hand a role to everyone. */
+async function anyoneCanSpendLocks(rpcClient: ccc.Client): Promise<[string, ccc.Script][]> {
+  const blake160 = `0x${"aa".repeat(20)}`;
+  const known = async (script: ccc.KnownScript, args: string) => {
+    const info = await rpcClient.getKnownScript(script);
+    return ccc.Script.from({ codeHash: info.codeHash, hashType: info.hashType, args });
+  };
+  return [
+    ["always-success", await known(ccc.KnownScript.AlwaysSuccess, "0x")],
+    ["anyone-can-pay", await known(ccc.KnownScript.AnyoneCanPay, blake160)],
+    // Omnilock args: 21-byte auth (flag 0x00 + blake160), then the omni-lock flags byte; 0x02 = ACP mode.
+    ["Omnilock anyone-can-pay", await known(ccc.KnownScript.OmniLock, `0x00${"aa".repeat(20)}020000`)],
+  ];
+}
+
+test("createTranfr refuses an anyone-can-spend lock for either role unless allowUnsafeLock is set", async () => {
   const rpcClient = testClient([100n, 0n, 1n]);
   const client = new TranfrClient({ client: rpcClient });
-  const ownerLock = await secp256k1LockOf(OWNER_PRIVATE_KEY, rpcClient);
-  const alwaysSuccess = await rpcClient.getKnownScript(ccc.KnownScript.AlwaysSuccess);
-  const unsafeRecipientLock = ccc.Script.from({ codeHash: alwaysSuccess.codeHash, hashType: alwaysSuccess.hashType, args: "0x" });
+  const safeLock = await secp256k1LockOf(OWNER_PRIVATE_KEY, rpcClient);
 
-  const warnings: unknown[][] = [];
-  const originalWarn = console.warn;
-  console.warn = (...args: unknown[]) => warnings.push(args);
-  try {
-    await client.createTranfr({ ownerLock, recipientLock: unsafeRecipientLock, capacity: 300_00000000n });
-  } finally {
-    console.warn = originalWarn;
+  for (const [name, unsafe] of await anyoneCanSpendLocks(rpcClient)) {
+    await assert.rejects(
+      () => client.createTranfr({ ownerLock: safeLock, recipientLock: unsafe, capacity: 300_00000000n }),
+      /can't safely hold the recipient role/,
+      `${name} recipient must be refused`,
+    );
+    await assert.rejects(
+      () => client.createTranfr({ ownerLock: unsafe, recipientLock: safeLock, capacity: 300_00000000n }),
+      /can't safely hold the owner role/,
+      `${name} owner must be refused`,
+    );
+
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args);
+    try {
+      await client.createTranfr({ ownerLock: safeLock, recipientLock: unsafe, capacity: 300_00000000n, allowUnsafeLock: true });
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.ok(warnings.length > 0, `${name}: allowUnsafeLock must still warn`);
   }
-  assert.ok(warnings.some((w) => String(w[0]).includes("always-success")), "expected an always-success warning");
+});
+
+test("an Omnilock address without the anyone-can-pay flag is accepted as a role", async () => {
+  const rpcClient = testClient([100n, 0n, 1n]);
+  const client = new TranfrClient({ client: rpcClient });
+  const omni = await rpcClient.getKnownScript(ccc.KnownScript.OmniLock);
+  // What CCC's MetaMask signer produces: auth flag 0x12 (Ethereum), 20-byte address, omni-lock flags 0x00.
+  const metamaskLike = ccc.Script.from({ codeHash: omni.codeHash, hashType: omni.hashType, args: `0x12${"bb".repeat(20)}00` });
+  const ownerLock = await secp256k1LockOf(OWNER_PRIVATE_KEY, rpcClient);
+  await client.createTranfr({ ownerLock, recipientLock: metamaskLike, capacity: 300_00000000n });
+  await client.createTranfr({ ownerLock: metamaskLike, recipientLock: ownerLock, capacity: 300_00000000n });
 });
 
 test("renewTranfr recreates the cell with a new deadline, unchanged capacity, and an owner-authorizing input", async () => {
@@ -794,4 +830,121 @@ test("renewTranfr without a duration fails clearly if the cell's creation block 
   // An explicit duration doesn't need the creation block.
   const deadline = await renewedDeadline({ deadline: 1180n, tip: 300n }, { newDurationEpochs: 1080n });
   assert.equal(deadline, packSince(EPOCH_FRACTION_FLAG, 300n + 1080n, 0n, 1n));
+});
+
+test("renewTranfr refuses an anyone-can-pay address as the new recipient unless allowUnsafeLock is set", async () => {
+  const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, new ccc.ClientPublicTestnet());
+  const cell = buildTranfrCell({
+    ownerLockHashPrefix: lockHashPrefix(ownerScript),
+    recipientLockHashPrefix: dummyLockHashPrefix(0x22),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 100n, 0n, 1n),
+  });
+  const rpcClient = new TestClient([200n, 0n, 1n], [walletCell(ownerScript)], [50n, 0n, 1n]) as unknown as ccc.Client;
+  const ownerSigner = new ccc.SignerCkbPrivateKey(rpcClient, OWNER_PRIVATE_KEY);
+  const client = new TranfrClient({ client: rpcClient });
+  const acp = await rpcClient.getKnownScript(ccc.KnownScript.AnyoneCanPay);
+  const acpLock = ccc.Script.from({ codeHash: acp.codeHash, hashType: acp.hashType, args: `0x${"aa".repeat(20)}` });
+
+  await assert.rejects(
+    () => client.renewTranfr({ cell, ownerSigner, newDurationEpochs: 10n, newRecipientLock: acpLock }),
+    /anyone-can-pay/,
+  );
+});
+
+/** Like MultiAddressSigner, but also *recommends* the decoy, so change sent to "the signer" lands there. */
+class DecoyRecommendingSigner extends MultiAddressSigner {
+  constructor(client: ccc.Client, privateKey: ccc.HexLike, private readonly decoy: ccc.Script) {
+    super(client, privateKey, decoy);
+  }
+
+  async getRecommendedAddressObj(): Promise<ccc.Address> {
+    return ccc.Address.fromScript(this.decoy, this.client);
+  }
+}
+
+// A policy owned by a non-recommended address spends that address's only
+// plain cell to authorize the renewal. If the change went to the recommended
+// address, the next renewal would find nothing to authorize with.
+test("renewTranfr returns the change to the owner address, not the signer's recommended address", async () => {
+  const genericClient = new ccc.ClientPublicTestnet();
+  const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, genericClient);
+  const decoyScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, genericClient);
+  const cell = buildTranfrCell({
+    ownerLockHashPrefix: lockHashPrefix(ownerScript),
+    recipientLockHashPrefix: dummyLockHashPrefix(0x22),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 100n, 0n, 1n),
+  });
+  const rpcClient = new TestClient([200n, 0n, 1n], [walletCell(ownerScript, 500_00000000n, 0xc1)], [50n, 0n, 1n]) as unknown as ccc.Client;
+  const ownerSigner = new DecoyRecommendingSigner(rpcClient, OWNER_PRIVATE_KEY, decoyScript);
+  const client = new TranfrClient({ client: rpcClient });
+
+  const tx = await client.renewTranfr({ cell, ownerSigner, newDurationEpochs: 10n });
+
+  const change = tx.outputs.slice(1);
+  assert.ok(change.length > 0, "the renewal must return change");
+  assert.ok(change.every((output) => output.lock.eq(ownerScript)), "change must go back to the owner address");
+});
+
+test("buildRecoveryClaim returns the change to the recipient address it authorized with", async () => {
+  const genericClient = new ccc.ClientPublicTestnet();
+  const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, genericClient);
+  const recipientScript = await secp256k1LockOf(RECIPIENT_PRIVATE_KEY, genericClient);
+  const cell = buildTranfrCell({
+    ownerLockHashPrefix: lockHashPrefix(ownerScript),
+    recipientLockHashPrefix: lockHashPrefix(recipientScript),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 540n, 0n, 1n),
+  });
+  const rpcClient = new TestClient([540n, 0n, 1n], [walletCell(recipientScript, 500_00000000n, 0xc2)]) as unknown as ccc.Client;
+  const recipientSigner = new DecoyRecommendingSigner(rpcClient, RECIPIENT_PRIVATE_KEY, ownerScript);
+  const client = new TranfrClient({ client: rpcClient });
+
+  const tx = await client.buildRecoveryClaim({ cell, recipientSigner, toLock: recipientScript });
+
+  assert.ok(tx.outputs.slice(1).every((output) => output.lock.eq(recipientScript)), "change must go to the recipient address");
+});
+
+test("getTranfrStatus reports a non-epoch deadline as invalid, never claimable, with no countdown", async () => {
+  const cell = buildTranfrCell({
+    ownerLockHashPrefix: dummyLockHashPrefix(0x11),
+    recipientLockHashPrefix: dummyLockHashPrefix(0x22),
+    // Absolute block-number metric (top byte 0x00): the recipient path rejects it forever.
+    deadlineSince: 1_000n,
+  });
+  const client = new TranfrClient({ client: testClient([5000n, 0n, 1n], [cell]) });
+  const status = await client.getTranfrStatus(cell.outPoint);
+  assert.equal(status.deadlineValid, false);
+  assert.equal(status.isClaimable, false);
+  assert.equal(status.epochsRemaining, 0n);
+
+  const valid = buildTranfrCell({
+    ownerLockHashPrefix: dummyLockHashPrefix(0x11),
+    recipientLockHashPrefix: dummyLockHashPrefix(0x22),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 600n, 0n, 1n),
+  });
+  const validClient = new TranfrClient({ client: testClient([500n, 0n, 1n], [valid]) });
+  assert.equal((await validClient.getTranfrStatus(valid.outPoint)).deadlineValid, true);
+});
+
+test("renew, reclaim and claim refuse a cell that isn't locked by the configured deployment", async () => {
+  const ownerScript = await secp256k1LockOf(OWNER_PRIVATE_KEY, new ccc.ClientPublicTestnet());
+  const tranfrCell = buildTranfrCell({
+    ownerLockHashPrefix: lockHashPrefix(ownerScript),
+    recipientLockHashPrefix: lockHashPrefix(ownerScript),
+    deadlineSince: packSince(EPOCH_FRACTION_FLAG, 100n, 0n, 1n),
+  });
+  const foreign = ccc.Cell.from({
+    outPoint: tranfrCell.outPoint,
+    cellOutput: {
+      capacity: tranfrCell.cellOutput.capacity,
+      lock: { codeHash: `0x${"11".repeat(32)}`, hashType: "type", args: tranfrCell.cellOutput.lock.args },
+    },
+    outputData: "0x",
+  });
+  const rpcClient = new TestClient([200n, 0n, 1n], [walletCell(ownerScript)], [50n, 0n, 1n]) as unknown as ccc.Client;
+  const signer = new ccc.SignerCkbPrivateKey(rpcClient, OWNER_PRIVATE_KEY);
+  const client = new TranfrClient({ client: rpcClient });
+
+  await assert.rejects(() => client.renewTranfr({ cell: foreign, ownerSigner: signer, newDurationEpochs: 10n }), /not a Tranfr cell/);
+  await assert.rejects(() => client.buildOwnerReclaim({ cell: foreign, ownerSigner: signer }), /not a Tranfr cell/);
+  await assert.rejects(() => client.buildRecoveryClaim({ cell: foreign, recipientSigner: signer }), /not a Tranfr cell/);
 });
