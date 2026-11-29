@@ -268,11 +268,12 @@ test("start: two wallets, create A/B/C, renew A, reclaim C", async ({ browser })
   await expect(owner.page.locator(".active-badge")).toHaveText("ACTIVE", { timeout: 120_000 });
   await resetToCreate(owner.page);
 
-  // 5. The owner reclaims C before its deadline. Spending untracks it, which returns to the create screen.
+  // 5. The owner reclaims C before its deadline. The dashboard shows the outcome, and the list marks C reclaimed.
   await openPolicy(owner.page, log.cells.C);
   await owner.page.getByRole("button", { name: "Reclaim assets", exact: true }).click();
-  await expect(owner.page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
-  await expect(trackedRow(owner.page, log.cells.C)).toHaveCount(0);
+  await expect(owner.page.locator(".active-badge")).toHaveText("SPENT", { timeout: 300_000 });
+  await resetToCreate(owner.page);
+  await expect(trackedRow(owner.page, log.cells.C)).toContainText("reclaimed");
   record(log, "owner reclaims C before deadline (owner's wallet)", await latestTxTo(owner.address));
   delete log.cells.C;
   fs.writeFileSync(LOG(), JSON.stringify(log, null, 2));
@@ -304,15 +305,16 @@ test("finish: the recipient's wallet claims A, the owner's wallet reclaims B, af
   await shot(recipient.page, "05-recipient-claimable");
 
   await recipient.page.getByRole("button", { name: "Attempt claim", exact: true }).click();
-  await expect(recipient.page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
+  await expect(recipient.page.locator(".active-badge")).toHaveText("CLAIMED", { timeout: 300_000 });
   const claimHash = await latestTxTo(recipient.address);
   record(log, "recipient claims A after deadline (recipient's wallet)", claimHash);
 
   await openPolicy(owner.page, log.cells.B);
   await expect(owner.page.locator(".active-badge.deadline-badge")).toHaveText("DEADLINE PASSED", { timeout: 120_000 });
   await owner.page.getByRole("button", { name: "Reclaim assets", exact: true }).click();
-  await expect(owner.page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
-  await expect(trackedRow(owner.page, log.cells.B)).toHaveCount(0);
+  await expect(owner.page.locator(".active-badge")).toHaveText("SPENT", { timeout: 300_000 });
+  await resetToCreate(owner.page);
+  await expect(trackedRow(owner.page, log.cells.B)).toContainText("reclaimed");
   record(log, "owner reclaims B after deadline (owner's wallet)", await latestTxTo(owner.address));
   await shot(owner.page, "06-owner-done");
 
@@ -394,7 +396,7 @@ test("owner-funding: a wallet funded only on another address creates, renews and
   await expect(owner.page.locator(".active-badge")).toHaveText("ACTIVE", { timeout: 120_000 });
 
   await owner.page.getByRole("button", { name: "Reclaim assets", exact: true }).click();
-  await expect(owner.page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
+  await expect(owner.page.locator(".active-badge")).toHaveText("SPENT", { timeout: 300_000 });
   const reclaimHash = await latestTxTo(owner.address);
   record(log, "reclaim (owner's wallet)", reclaimHash);
   const reclaim = (await client.getTransaction(reclaimHash))!.transaction;
@@ -522,7 +524,7 @@ test("recipient-claim-finish: after the deadline the notice gates the claim unti
 
   // 6. Claim, then check it on chain.
   await claim.click();
-  await expect(recipient.page.locator(".create-policy-form")).toBeVisible({ timeout: 300_000 });
+  await expect(recipient.page.locator(".active-badge")).toHaveText("CLAIMED", { timeout: 300_000 });
   const claimHash = await latestTxTo(recipient.address);
   record(log, "recipient claims after the deadline (recipient's wallet)", claimHash);
   const result = await client.getTransaction(claimHash);

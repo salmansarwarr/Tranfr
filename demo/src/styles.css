@@ -420,6 +420,34 @@ select.field-control {
   overflow-wrap: anywhere;
 }
 
+/* A policy whose cell is spent: the outcome, not an error. */
+.spent-outcome {
+  margin: 18px 0;
+  padding: 16px 18px;
+  border: 1px solid #343c45;
+  background: var(--inset-alt);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.spent-outcome h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.spent-outcome p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.tracked-status {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 /* Tracked policies list on the create screen. */
 .tracked-list {
   display: flex;

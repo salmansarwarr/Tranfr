@@ -18,7 +18,7 @@ import {
   tranfr,
   txUrl,
 } from "../chain";
-import { LogEntry, TrackedCell, cellKey } from "../types";
+import { LogEntry, SpentRecord, TrackedCell, cellKey } from "../types";
 import { ActivityLedger } from "./ActivityLedger";
 import { BrandLockup } from "./BrandLockup";
 
@@ -40,8 +40,16 @@ interface PolicyDashboardProps {
   onBack: () => void;
   onLog: (message: string, txHash?: string) => void;
   onRenewed: (txHash: ccc.Hex, durationEpochs?: number) => void;
-  onSpent: () => void;
+  /** This page's claim or reclaim spent the cell. */
+  onSpent: (spent: SpentRecord) => void;
   onRemove: () => void;
+}
+
+/** True when the out point's transaction is committed with that output, but the cell is no longer live. */
+async function outPointWasSpent(cell: TrackedCell): Promise<boolean> {
+  const result = await client.getTransaction(cell.txHash);
+  if (result?.status !== "committed" || cell.index >= result.transaction.outputs.length) return false;
+  return (await client.getCellLive({ txHash: cell.txHash, index: cell.index }, false)) === undefined;
 }
 
 /** Splits a millisecond countdown into the prototype's DAYS / HRS / MIN / SEC cells. */
@@ -60,6 +68,9 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   const { cell, cells, account, accountError, onConnect, clock, now, refreshToken, entries, live } = props;
   const [status, setStatus] = useState<TranfrStatus>();
   const [loadError, setLoadError] = useState<string>();
+  // The out point's transaction is on chain but the cell is no longer live:
+  // spent by someone or something other than this page.
+  const [spentElsewhere, setSpentElsewhere] = useState(false);
   const [busy, setBusy] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const [viewingAs, setViewingAs] = useState<"owner" | "recipient">("owner");
@@ -75,6 +86,8 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
   const [recipientFunds, setRecipientFunds] = useState<{ prefix: string; balance: bigint }>();
 
   useEffect(() => {
+    // Spent by this page: the outcome is already known, and the cell is gone.
+    if (cell.spent) return;
     let cancelled = false;
     tranfr
       .getTranfrStatus({ txHash: cell.txHash, index: cell.index })
@@ -82,16 +95,23 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
         if (cancelled) return;
         setStatus(result);
         setLoadError(undefined);
+        setSpentElsewhere(false);
       })
-      .catch((err) => {
+      .catch(async (err) => {
+        const message = errorMessage(err);
+        // A committed transaction with this output, whose cell is no longer
+        // live, was spent elsewhere: not an error. Anything else (an unknown
+        // hash, an RPC failure) still is.
+        const spent = await outPointWasSpent(cell).catch(() => false);
         if (cancelled) return;
         setStatus(undefined);
-        setLoadError(errorMessage(err));
+        setSpentElsewhere(spent);
+        setLoadError(spent ? undefined : message);
       });
     return () => {
       cancelled = true;
     };
-  }, [cell.txHash, cell.index, refreshToken]);
+  }, [cell.txHash, cell.index, cell.spent, refreshToken]);
 
   useEffect(() => {
     const address = status && addressForRole(account, status.recipientLockHashPrefix);
@@ -164,6 +184,67 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
       </div>
     </header>
   );
+
+  if (cell.spent || spentElsewhere) {
+    const spent = cell.spent;
+    const claimed = spent?.by === "claim";
+    const badge = !spent ? "SPENT" : claimed ? "CLAIMED" : "SPENT";
+    return (
+      <main className="dashboard-shell">
+        <section className="dashboard-card" aria-labelledby="dashboard-title">
+          {topbar(badge, false)}
+          <div className="dashboard-content">
+            <section className="dashboard-main spent-panel" aria-label="Policy status">
+              <nav className="lifecycle" aria-label="Policy lifecycle">
+                <span className="completed-step">CREATE</span>
+                <i className="lifecycle-connector" aria-hidden="true" />
+                <span className="completed-step">ACTIVE</span>
+                <i className="lifecycle-connector" aria-hidden="true" />
+                <span className={claimed ? "completed-step" : undefined}>DEADLINE</span>
+                <i className="lifecycle-connector" aria-hidden="true" />
+                {claimed ? <strong className="current-step">CLAIMED</strong> : <span>CLAIMED</span>}
+              </nav>
+              <p className="mono">{outPointLabel}</p>
+              {spent ? (
+                <div className="spent-outcome">
+                  <h2>{claimed ? "Claimed" : "Spent: reclaimed by the owner"}</h2>
+                  <p>
+                    {claimed
+                      ? `The recovery recipient's claim is committed${spent.ckb ? `: ${spent.ckb} CKB moved out of the policy` : ""}.`
+                      : `The owner's reclaim is committed${spent.ckb ? `: ${spent.ckb} CKB returned` : ""}.`}{" "}
+                    This policy's cell is spent, so there is nothing left to act on.
+                  </p>
+                  <p>
+                    Transaction:{" "}
+                    <a className="mono" href={txUrl(spent.txHash)} target="_blank" rel="noreferrer">
+                      {shortHex(spent.txHash)}
+                    </a>
+                  </p>
+                </div>
+              ) : (
+                <div className="spent-outcome">
+                  <h2>Already spent</h2>
+                  <p>
+                    This policy&rsquo;s cell has already been spent, so there is nothing left to act on here. It
+                    may have been claimed, reclaimed or renewed from another browser or wallet; a renewal creates a
+                    new cell, which you can track by its transaction hash.
+                  </p>
+                </div>
+              )}
+              <div className="dashboard-actions-stacked owner-followup-actions">
+                <button type="button" className="outline-action" onClick={props.onRemove}>
+                  Stop tracking
+                </button>
+              </div>
+            </section>
+            <aside className="activity-panel" aria-label="Policy details and activity ledger">
+              <ActivityLedger entries={entries} />
+            </aside>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   if (!status) {
     return (
@@ -393,7 +474,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                               ownerSigner: account!.signer,
                               toLock: reclaimTo.trim() ? await scriptFromAddress(reclaimTo) : undefined,
                             }),
-                          props.onSpent,
+                          (txHash) => props.onSpent({ by: "reclaim", txHash, ckb: formatCkb(status.cell.cellOutput.capacity) }),
                         )
                       }
                     >
@@ -510,7 +591,7 @@ export function PolicyDashboard(props: PolicyDashboardProps) {
                             recipientSigner: account!.signer,
                             toLock: claimTo.trim() ? await scriptFromAddress(claimTo) : undefined,
                           }),
-                        props.onSpent,
+                        (txHash) => props.onSpent({ by: "claim", txHash, ckb: formatCkb(status.cell.cellOutput.capacity) }),
                       )
                     }
                   >

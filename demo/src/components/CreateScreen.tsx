@@ -390,6 +390,9 @@ export function CreateScreen(props: CreateScreenProps) {
                     <span className="mono">
                       {shortHex(cell.txHash)}:{cell.index}
                     </span>
+                    {cell.spent && (
+                      <span className="tracked-status">{cell.spent.by === "claim" ? "claimed" : "reclaimed"}</span>
+                    )}
                     <button type="button" className="amber-button" onClick={() => props.onOpen(cell)}>
                       Open
                     </button>

@@ -131,10 +131,6 @@ outputs and the Tranfr lock's args.
    of its own yet"), which is about creating, not claiming (09).
 5. The owner's browser still showed the leftover-keys notice from an older
    version of the demo (01).
-6. After a successful claim, the dashboard shows no "claimed" state. The
-   badge says **LOADING**, and a red error reads "No live Tranfr cell at
-   0x1a42… (not found or already spent)". Only the activity ledger says
-   "Claim committed" (14), so a successful claim looks like a failure.
 
 Screenshots, in `docs/evidence/real-wallet-metamask/`:
 
@@ -153,7 +149,6 @@ Screenshots, in `docs/evidence/real-wallet-metamask/`:
 | `11-recipient-deadline-passed-unfunded.png` | After the deadline, named address still empty: DEADLINE PASSED, notice shown, Attempt claim disabled |
 | `12-recipient-funded-ready.png` | After funding the named address: "Ready to authorize … holds 100 CKB", Attempt claim enabled |
 | `13-claim-signature-prompt.png` | The claim signing prompt (Ethereum network, site warning, CKB transaction hash) |
-| `14-after-claim.png` | After the claim: the ledger says "Claim committed", while the main panel shows the "No live Tranfr cell" error |
 
 ## Demo click-through with two CCC wallets (current)
 

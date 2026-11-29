@@ -399,7 +399,7 @@ machine), and an external audit.
 | Done | Re-run the plain, UDT, and non-secp256k1-lock lifecycles on testnet against the new deployment ([evidence](docs/testnet-evidence.md)) |
 | Done | Fix the typed-cell refund rule's cross-lock-group gap (issue #1): anchor each group's refund to a position unique to that group instead of scanning outputs transaction-wide; redeployed and re-verified on testnet |
 | Done | Both roles use wallets connected through CCC; demo click-through on testnet with two wallets ([evidence](docs/testnet-evidence.md)) |
-| Next | Show a "claimed" state after a claim (the dashboard currently shows a "No live Tranfr cell" error), then try JoyID |
+| Next | Try JoyID and the other CCC wallets |
 | Before mainnet | Immutable deployment (`data1`, or a locked Type ID cell); build reproduction by a third party; external audit |
 | Future | Multi-recipient/threshold recovery |
 

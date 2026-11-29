@@ -200,7 +200,9 @@ export function App() {
       onBack={() => setSelectedKey(null)}
       onLog={addLog}
       onRenewed={(txHash, durationEpochs) => replace(selected, { txHash, index: 0, durationEpochs })}
-      onSpent={() => untrack(selected)}
+      // Keep the cell tracked and selected, marked spent, so the dashboard
+      // shows the outcome (with its transaction) instead of a dead out point.
+      onSpent={(spent) => replace(selected, { ...selected, spent })}
       onRemove={() => untrack(selected)}
     />
   );

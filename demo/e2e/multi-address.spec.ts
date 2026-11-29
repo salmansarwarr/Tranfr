@@ -115,7 +115,7 @@ test("PolicyDashboard role default: a policy naming the wallet's non-recommended
   await expect(recipientCard.locator(".account-tag")).toHaveText("your wallet (another of its addresses)");
 
   await page.getByRole("button", { name: "Attempt claim", exact: true }).click();
-  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".active-badge")).toHaveText("CLAIMED", { timeout: 30_000 });
   expect(chain.submitted).toHaveLength(1);
   expect(chain.spendsFrom(chain.submitted[0], pwLock), "claim must spend a PW-lock (recipient) input").toBe(true);
 });
@@ -295,6 +295,6 @@ test("PolicyDashboard recipient funding: controlling the recipient address isn't
   await expect(notice).toHaveCount(0);
   await expect(claim).toBeEnabled();
   await claim.click();
-  await expect(page.locator(".create-policy-form")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".active-badge")).toHaveText("CLAIMED", { timeout: 30_000 });
   expect(chain.spendsFrom(chain.submitted[0], pwLock), "the claim is authorized by the newly funded cell").toBe(true);
 });
